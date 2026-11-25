@@ -2,7 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../data/models.dart';
 import '../data/repo.dart';
+import '../data/session.dart';
 import 'common.dart';
+
+/// Lower-case storage-level words for sentences, from the business's own labels.
+class L {
+  static String get area => session.current!.areaLabel.toLowerCase();
+  static String get spot => session.current!.spotLabel.toLowerCase();
+  static String get spots => session.current!.spotsLabel.toLowerCase();
+}
 
 const kindLabels = {
   'receive': 'Add',
@@ -12,7 +20,7 @@ const kindLabels = {
 };
 
 /// Bottom sheet for every stock change. Pre-fill [item] and/or [location] from context
-/// (opened from a shelf page → that shelf and its aisle are preselected).
+/// (opened from a spot page → that spot and its area are preselected).
 Future<bool> showMovementSheet(
   BuildContext context, {
   Item? item,
@@ -42,7 +50,7 @@ class _MovementSheet extends StatefulWidget {
 class _MovementSheetState extends State<_MovementSheet> {
   late String kind = widget.kind;
   String? itemId;
-  Loc? fromAisle, fromShelf, toAisle, toShelf;
+  Loc? fromArea, fromSpot, toArea, toSpot;
   final qty = TextEditingController();
   final note = TextEditingController();
   bool busy = false;
@@ -74,7 +82,7 @@ class _MovementSheetState extends State<_MovementSheet> {
   }
 
   // ---------------------------------------------------------------- tree helpers
-  Loc aisleOf(Loc l) {
+  Loc areaOf(Loc l) {
     var cur = l;
     while (cur.parentId != null && byId[cur.parentId] != null) {
       cur = byId[cur.parentId]!;
@@ -83,57 +91,56 @@ class _MovementSheetState extends State<_MovementSheet> {
   }
 
   bool get multiSite => locs.map((l) => l.siteId).toSet().length > 1;
-  String aisleLabel(Loc a) => multiSite ? '${a.siteName} › ${a.label}' : a.label;
+  String areaText(Loc a) => multiSite ? '${a.siteName} › ${a.label}' : a.label;
 
-  String shelfLabel(Loc s, Loc aisle) {
-    if (s.id == aisle.id) return '(loose in the aisle)';
-    final rel = s.path.startsWith('${aisle.path} › ') ? s.path.substring(aisle.path.length + 3) : s.name;
+  String spotText(Loc s, Loc area) {
+    final rel = s.path.startsWith('${area.path} › ') ? s.path.substring(area.path.length + 3) : s.name;
     final code = s.code == null || s.code!.isEmpty ? '' : '${s.code} · ';
     return '$code$rel';
   }
 
-  List<Loc> get allAisles => locs.where((l) => l.isAisle).toList();
-  List<Loc> shelvesIn(Loc aisle) => locs.where((l) => !l.isAisle && aisleOf(l).id == aisle.id).toList();
+  List<Loc> get allAreas => locs.where((l) => l.isArea).toList();
+  List<Loc> spotsIn(Loc area) => locs.where((l) => !l.isArea && areaOf(l).id == area.id).toList();
 
   // "Take from" only offers places that actually hold the chosen item.
-  List<Loc> get stockedAisles {
+  List<Loc> get stockedAreas {
     final seen = <String>{};
     return [
       for (final id in itemStock.keys)
-        if (byId[id] != null && seen.add(aisleOf(byId[id]!).id)) aisleOf(byId[id]!),
+        if (byId[id] != null && seen.add(areaOf(byId[id]!).id)) areaOf(byId[id]!),
     ]..sort((a, b) => a.fullPath.compareTo(b.fullPath));
   }
 
-  List<Loc> stockedShelvesIn(Loc aisle) => [
+  List<Loc> stockedSpotsIn(Loc area) => [
         for (final id in itemStock.keys)
-          if (byId[id] != null && aisleOf(byId[id]!).id == aisle.id) byId[id]!,
+          if (byId[id] != null && areaOf(byId[id]!).id == area.id) byId[id]!,
       ]..sort((a, b) => a.path.compareTo(b.path));
 
   bool get needsFrom => kind == 'remove' || kind == 'move';
   bool get needsTo => kind != 'remove';
 
-  /// The shelf/aisle we came from fills whichever slot makes sense for the chosen action.
+  /// The spot/area we came from fills whichever slot makes sense for the chosen action.
   void _applyContextLocation() {
-    fromAisle = fromShelf = toAisle = toShelf = null;
+    fromArea = fromSpot = toArea = toSpot = null;
     final l = widget.location == null ? null : byId[widget.location!.id];
     if (l == null) return;
-    final aisle = aisleOf(l);
-    final shelf = l.isAisle ? null : l;
+    final area = areaOf(l);
+    final spot = l.isArea ? null : l;
     if (needsFrom) {
-      fromAisle = aisle;
-      fromShelf = shelf ?? (itemStock.containsKey(aisle.id) ? aisle : null);
+      fromArea = area;
+      fromSpot = spot;
     } else {
-      toAisle = aisle;
-      toShelf = shelf;
+      toArea = area;
+      toSpot = spot;
     }
   }
 
   Future<void> _submit() async {
     final n = int.tryParse(qty.text.trim());
     if (itemId == null) return toast(context, 'Pick an item');
-    if (needsFrom && fromShelf == null) return toast(context, 'Pick the aisle and shelf it comes from');
-    if (needsTo && toShelf == null) {
-      return toast(context, kind == 'adjust' ? 'Pick the aisle and shelf you counted' : 'Pick the aisle and shelf it goes on');
+    if (needsFrom && fromSpot == null) return toast(context, 'Pick the ${L.area} and ${L.spot} it comes from');
+    if (needsTo && toSpot == null) {
+      return toast(context, kind == 'adjust' ? 'Pick the ${L.area} and ${L.spot} you counted' : 'Pick the ${L.area} and ${L.spot} it goes in');
     }
     if (n == null || n < 0 || (kind != 'adjust' && n == 0)) return toast(context, 'Enter a quantity');
     setState(() {
@@ -144,8 +151,8 @@ class _MovementSheetState extends State<_MovementSheet> {
         itemId: itemId!,
         kind: kind,
         qty: n,
-        fromId: needsFrom ? fromShelf!.id : null,
-        toId: needsTo ? toShelf!.id : null,
+        fromId: needsFrom ? fromSpot!.id : null,
+        toId: needsTo ? toSpot!.id : null,
         note: note.text,
       );
       if (mounted) Navigator.pop(context, true);
@@ -162,52 +169,52 @@ class _MovementSheetState extends State<_MovementSheet> {
   // ---------------------------------------------------------------- UI
   Widget _placePicker({
     required String title,
-    required List<Loc> aisles,
-    required List<Loc> Function(Loc) shelvesOf,
-    required Loc? aisle,
-    required Loc? shelf,
-    required void Function(Loc?) onAisle,
-    required void Function(Loc?) onShelf,
+    required List<Loc> areas,
+    required List<Loc> Function(Loc) spotsOf,
+    required Loc? area,
+    required Loc? spot,
+    required void Function(Loc?) onArea,
+    required void Function(Loc?) onSpot,
     String Function(Loc)? qtyHint,
-    required String noAisles,
+    required String noAreas,
   }) {
-    if (aisles.isEmpty) {
+    if (areas.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text('$title: $noAisles', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        child: Text('$title: $noAreas', style: TextStyle(color: Theme.of(context).colorScheme.error)),
       );
     }
-    final shelves = aisle == null ? <Loc>[] : shelvesOf(aisle);
+    final spots = area == null ? <Loc>[] : spotsOf(area);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(title, style: Theme.of(context).textTheme.labelLarge),
       const SizedBox(height: 6),
       DropdownMenu<String>(
-        key: ValueKey('$title-aisle-${aisle?.id}-$kind-$itemId'),
+        key: ValueKey('$title-area-${area?.id}-$kind-$itemId'),
         expandedInsets: EdgeInsets.zero,
-        label: const Text('Aisle'),
+        label: Text(session.current!.areaLabel),
         leadingIcon: const Icon(Icons.grid_view),
-        initialSelection: aisle?.id,
-        dropdownMenuEntries: [for (final a in aisles) DropdownMenuEntry(value: a.id, label: aisleLabel(a))],
-        onSelected: (id) => onAisle(id == null ? null : byId[id]),
+        initialSelection: area?.id,
+        dropdownMenuEntries: [for (final a in areas) DropdownMenuEntry(value: a.id, label: areaText(a))],
+        onSelected: (id) => onArea(id == null ? null : byId[id]),
       ),
       const SizedBox(height: 10),
       DropdownMenu<String>(
-        key: ValueKey('$title-shelf-${aisle?.id}-${shelf?.id}-$kind-$itemId'),
+        key: ValueKey('$title-spot-${area?.id}-${spot?.id}-$kind-$itemId'),
         expandedInsets: EdgeInsets.zero,
-        enabled: aisle != null && shelves.isNotEmpty,
-        label: const Text('Shelf'),
+        enabled: area != null && spots.isNotEmpty,
+        label: Text(session.current!.spotLabel),
         leadingIcon: const Icon(Icons.shelves),
-        helperText: aisle == null
-            ? 'Pick an aisle first'
-            : shelves.isEmpty
-                ? 'No shelves in ${aisle.name} yet. Add one under Places.'
+        helperText: area == null
+            ? 'Pick the ${L.area} first'
+            : spots.isEmpty
+                ? 'No ${L.spots} in ${area.name} yet. Add one under Places.'
                 : null,
-        initialSelection: shelf?.id,
+        initialSelection: spot?.id,
         dropdownMenuEntries: [
-          for (final s in shelves)
-            DropdownMenuEntry(value: s.id, label: '${shelfLabel(s, aisle!)}${qtyHint?.call(s) ?? ''}'),
+          for (final s in spots)
+            DropdownMenuEntry(value: s.id, label: '${spotText(s, area!)}${qtyHint?.call(s) ?? ''}'),
         ],
-        onSelected: (id) => onShelf(id == null ? null : byId[id]),
+        onSelected: (id) => onSpot(id == null ? null : byId[id]),
       ),
     ]);
   }
@@ -264,19 +271,19 @@ class _MovementSheetState extends State<_MovementSheet> {
               if (needsFrom) ...[
                 _placePicker(
                   title: 'Take from',
-                  aisles: itemId == null ? [] : stockedAisles,
-                  shelvesOf: stockedShelvesIn,
-                  aisle: fromAisle,
-                  shelf: fromShelf,
+                  areas: itemId == null ? [] : stockedAreas,
+                  spotsOf: stockedSpotsIn,
+                  area: fromArea,
+                  spot: fromSpot,
                   qtyHint: (s) => '  (${itemStock[s.id]?.qty ?? 0} $unit)',
-                  noAisles: itemId == null ? 'pick an item first' : 'this item isn\'t stocked anywhere yet',
-                  onAisle: (a) => setState(() {
-                    fromAisle = a;
-                    final only = a == null ? <Loc>[] : stockedShelvesIn(a);
-                    fromShelf = only.length == 1 ? only.first : null;
+                  noAreas: itemId == null ? 'pick an item first' : 'this item isn\'t stocked anywhere yet',
+                  onArea: (a) => setState(() {
+                    fromArea = a;
+                    final only = a == null ? <Loc>[] : stockedSpotsIn(a);
+                    fromSpot = only.length == 1 ? only.first : null;
                   }),
-                  onShelf: (s) => setState(() {
-                    fromShelf = s;
+                  onSpot: (s) => setState(() {
+                    fromSpot = s;
                   }),
                 ),
                 const SizedBox(height: 16),
@@ -284,18 +291,18 @@ class _MovementSheetState extends State<_MovementSheet> {
               if (needsTo) ...[
                 _placePicker(
                   title: kind == 'adjust' ? 'Counted at' : (kind == 'move' ? 'Move to' : 'Put on'),
-                  aisles: allAisles,
-                  shelvesOf: shelvesIn,
-                  aisle: toAisle,
-                  shelf: toShelf,
+                  areas: allAreas,
+                  spotsOf: spotsIn,
+                  area: toArea,
+                  spot: toSpot,
                   qtyHint: kind == 'adjust' && itemStock.isNotEmpty ? (s) => '  (${itemStock[s.id]?.qty ?? 0} $unit now)' : null,
-                  noAisles: 'add a site, an aisle and a shelf under Places first',
-                  onAisle: (a) => setState(() {
-                    toAisle = a;
-                    toShelf = null;
+                  noAreas: 'add a site, a ${L.area} and a ${L.spot} under Places first',
+                  onArea: (a) => setState(() {
+                    toArea = a;
+                    toSpot = null;
                   }),
-                  onShelf: (s) => setState(() {
-                    toShelf = s;
+                  onSpot: (s) => setState(() {
+                    toSpot = s;
                   }),
                 ),
                 const SizedBox(height: 16),
@@ -304,8 +311,8 @@ class _MovementSheetState extends State<_MovementSheet> {
                 controller: qty,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
-                  labelText: kind == 'adjust' ? 'Actual count on the shelf' : 'Quantity',
-                  helperText: needsFrom && fromShelf != null ? '${itemStock[fromShelf!.id]?.qty ?? 0} $unit available' : null,
+                  labelText: kind == 'adjust' ? 'Actual count in the ${L.spot}' : 'Quantity',
+                  helperText: needsFrom && fromSpot != null ? '${itemStock[fromSpot!.id]?.qty ?? 0} $unit available' : null,
                   border: const OutlineInputBorder(),
                 ),
               ),

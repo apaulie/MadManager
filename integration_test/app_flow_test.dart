@@ -146,14 +146,14 @@ void main() {
     await tapText(t, 'Save');
     await check(t, find.text('Warehouse'), '#1 new site appears in Places without manual refresh');
     await tapText(t, 'Warehouse');
-    await addLocation(t, 'Add aisle', 'Aisle B', 'B');
-    await check(t, find.text('B · Aisle B'), 'new aisle appears on the site page');
+    await addLocation(t, 'Add area', 'Aisle B', 'B');
+    await check(t, find.text('B · Aisle B'), 'new area appears on the site page');
     await tapText(t, 'B · Aisle B');
-    await check(t, find.text('Add shelf'), '#3 aisle page offers "Add shelf"');
-    checkAbsent(find.text('Put item here'), '#3 aisle page does NOT offer "Put item here"');
-    await addLocation(t, 'Add shelf', 'Shelf 3', 'B-03');
-    await addLocation(t, 'Add shelf', 'Shelf 4', 'B-04');
-    await check(t, find.text('B-04 · Shelf 4'), 'shelves appear inside the aisle');
+    await check(t, find.text('Add spot'), '#3 area page offers "Add spot"');
+    checkAbsent(find.text('Put item here'), '#3 area page does NOT offer "Put item here"');
+    await addLocation(t, 'Add spot', 'Shelf 3', 'B-03');
+    await addLocation(t, 'Add spot', 'Shelf 4', 'B-04');
+    await check(t, find.text('B-04 · Shelf 4'), 'spots appear inside the area');
     await back(t);
     await back(t);
 
@@ -185,25 +185,25 @@ void main() {
     // ---- record: Add 5 → aisle → shelf dropdown
     await tapText(t, 'Record');
     await choose(t, 'Item', 'Folding table');
-    await choose(t, 'Aisle', 'B · Aisle B');
-    await choose(t, 'Shelf', 'B-03 · Shelf 3');
+    await choose(t, 'Area', 'B · Aisle B');
+    await choose(t, 'Spot', 'B-03 · Shelf 3');
     await fill(t, 'Quantity', '5');
     await tapButton(t, 'Add');
     await t.pump(const Duration(seconds: 1));
-    await check(t, find.text('Warehouse › Aisle B › Shelf 3: 5'), '#6 add via aisle→shelf; Find shows where it is');
+    await check(t, find.text('Warehouse › Aisle B › Shelf 3: 5'), '#6 add via area→spot; Find shows where it is');
 
     // ---- record: Move 2 → "take from" only offers stocked places
     await tapText(t, 'Record');
     await tapText(t, 'Move');
     await choose(t, 'Item', 'Folding table');
-    await choose(t, 'Aisle', 'B · Aisle B', index: 0); // Take from
-    await check(t, find.text('5 ea available'), '#6 take-from auto-picks the only stocked shelf and shows qty');
-    await choose(t, 'Aisle', 'B · Aisle B', index: 1); // Move to
-    await choose(t, 'Shelf', 'B-04 · Shelf 4', index: 1);
+    await choose(t, 'Area', 'B · Aisle B', index: 0); // Take from
+    await check(t, find.text('5 ea available'), '#6 take-from auto-picks the only stocked spot and shows qty');
+    await choose(t, 'Area', 'B · Aisle B', index: 1); // Move to
+    await choose(t, 'Spot', 'B-04 · Shelf 4', index: 1);
     await fill(t, 'Quantity', '2');
     await tapButton(t, 'Move');
     await t.pump(const Duration(seconds: 1));
-    await check(t, find.text('Warehouse › Aisle B › Shelf 3: 3\nWarehouse › Aisle B › Shelf 4: 2'), 'move splits stock across shelves');
+    await check(t, find.text('Warehouse › Aisle B › Shelf 3: 3\nWarehouse › Aisle B › Shelf 4: 2'), 'move splits stock across spots');
 
     // ---- activity
     await tapText(t, 'Activity');

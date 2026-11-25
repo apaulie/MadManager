@@ -9,24 +9,34 @@ Stack: **Flutter** (web PWA + Android) · **Supabase** (Postgres + RLS, Auth, Re
 ## How it's organized
 
 ```
-Org (a customer business)
- └─ Site            Main Shop, Warehouse
-     └─ Aisle       Aisle B, Walk-in cooler        (container only, holds NO stock directly)
-         └─ Shelf   Shelf 3 (B-03) → optional bins  (stock lives here; every spot gets a QR label)
-Item                the catalogue (name, SKU, unit, photo, reorder point)
-Stock               item × location × qty         (read-only to clients)
-Movement            append-only audit log: add / remove / move / count, who + when
+org   B1  a customer business (sets its own words for areas/spots, e.g. Aisle/Shelf)
+ └─ site   S1  a building: Main Shop, Warehouse
+     └─ area   A1  part of a site: aisle, room, walk-in, cage   (holds NO stock)
+         └─ spot   P1  where stock sits: shelf, rack, bin        (QR label each)
+item  I1  the catalogue (name, SKU, unit, photo, reorder point)
+stock     item × spot × qty                      (read-only to clients)
+movement  M1  append-only history: add / remove / move / count, who + when
 ```
 
-**Security model** (details at the top of `supabase/migrations/20261125000000_init.sql`):
-- Every table has row-level security, so users only see orgs they belong to.
-- Composite `(org_id, id)` foreign keys stop any row in one org from pointing at another org's rows.
-- Stock can **only** change through the `record_movement()` RPC, which writes the audit row in the same transaction.
+**IDs are short and typed by hand:** the letter says what it is and the number never repeats.
+`select * from stock where spot_id = 'P4';` · `select * from spot where area_id = 'A1';`
+Login user IDs (`member.user_id`, `movement.actor_id`) stay Supabase UUIDs.
+Numbers can have gaps: deleted rows and test runs use numbers up.
+
+**Plain-text names beside every ID:** `area.full_path`, `spot.full_path`, `stock.item_name` / `spot_path`,
+`movement.item_name` / `from_path` / `to_path`. Triggers keep them current on rename, and history keeps its
+text even after the item or spot is deleted.
+
+**Security model** (details in `supabase/migrations/20261126000000_v2_short_ids_areas_spots.sql`):
+- Every table has row-level security, so users only see businesses they belong to.
+- Composite `(org_id, id)` foreign keys stop any row in one business from pointing at another business's rows.
+- Stock can **only** change through the `record_movement()` RPC, which writes the history row in the same transaction.
+  It takes spot IDs only, so stock can't be put in an area.
 - Views use `security_invoker`, so the caller's RLS applies to them too.
-- Stock can't sit loose in an aisle. `record_movement()` rejects adding, moving or counting stock into a top-level location.
-- Owners can delete a whole business with `delete_org()`. It clears stock, history and nested shelves
-  in the order the protective foreign keys require; deleting rows by hand in Studio gets blocked by them.
-- `supabase/tests/rls_test.sql` contains 37 pgTAP tests, including cross-tenant attack cases. Run them after **every** schema change.
+- Supabase grants EXECUTE on new functions to `authenticated` by default. The migration revokes that and grants back only
+  the 8 client RPCs/helpers; `purge_org` and trigger functions are DB-owner only.
+- Owners delete a whole business with `delete_org()`.
+- `supabase/tests/rls_test.sql` contains 40 pgTAP tests, including cross-tenant attack cases. Run them after **every** schema change.
 
 ## Run it locally
 
@@ -37,7 +47,7 @@ cd ~/Projects/AppDev/MadManager
 supabase start          # ports 553xx (shifted so it can run beside CanWeTalk's 543xx stack)
 supabase status         # copy the "Publishable key"
 supabase migration up   # apply new migrations, KEEPING your data (db reset wipes it)
-supabase test db        # 37 RLS/integrity tests should PASS (runs in a rolled-back transaction)
+supabase test db        # 40 RLS/integrity tests should PASS (runs in a rolled-back transaction)
 
 flutter run -d chrome --web-port 8080 \
   --dart-define=SUPABASE_URL=http://127.0.0.1:55321 \
@@ -47,10 +57,6 @@ flutter run -d chrome --web-port 8080 \
 - Studio (DB browser): http://127.0.0.1:55323
 - Mailpit (catches sign-up emails): http://127.0.0.1:55324
 - Schema change: add a new file in `supabase/migrations/` → `supabase migration up`.
-
-**Reading the tables in Studio:** every table shows plain-text names next to its IDs:
-`location.full_path`, `stock.item_name` / `location_path`, `movement.item_name` / `from_path` / `to_path`.
-Triggers keep them current when an item, site or location is renamed (new columns appear at the right end of the table).
 
 **End-to-end UI test** (drives the real app on the Linux desktop target against the local stack).
 It uses one fixed account (`e2e@madmanager.test`) and deletes its business before and after each run, so it leaves no data behind:
@@ -68,12 +74,13 @@ build (see below), or tunnel it, e.g. `tailscale serve`.
 ## First-use flow (what to do at the shop)
 
 1. Sign up → create the business ("Acme Catering").
-2. **Places** → add sites (Main Shop, Warehouse) → add aisles → open each aisle → add its shelves.
-3. Site page → 🖨 prints a sheet of QR labels for every spot. Stick them on.
-4. **Items** → add the catalogue. **Record → Add** → item → aisle → shelf → qty puts stock on a shelf.
-5. Anyone can then scan a label (phone camera or the in-app scanner) to see what's there,
+2. Menu → **Storage names**: set what you call areas and spots (default Area/Spot; e.g. Aisle/Shelf).
+3. **Places** → add sites (Main Shop, Warehouse) → add areas → open each one → add its spots.
+4. Site page → 🖨 prints a sheet of QR labels for every spot. Stick them on.
+5. **Items** → add the catalogue. **Record → Add** → item → area → spot → qty puts stock in a spot.
+6. Anyone can then scan a label (phone camera or the in-app scanner) to see what's there,
    or search on **Find**.
-6. **Team** → add coworkers by email after they sign up (staff or admin).
+7. **Team** → add coworkers by email after they sign up (staff or admin).
 
 ## Deploy (when ready)
 

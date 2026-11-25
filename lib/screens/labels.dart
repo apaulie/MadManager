@@ -11,7 +11,8 @@ import '../widgets/common.dart';
 /// Every spot in a site on one printable sheet (Letter, 3×5 grid of labels).
 Future<void> printSiteLabels(BuildContext context, Site site) async {
   try {
-    final locs = await Repo.allLocations(siteId: site.id);
+    // only spots get labels (areas hold no stock)
+    final locs = (await Repo.allLocations(siteId: site.id)).where((l) => !l.isArea).toList();
     if (!context.mounted) return;
     if (locs.isEmpty) return toast(context, 'No spots in ${site.name} yet.');
     await printLocationLabels(context, locs, title: '${site.name} labels');

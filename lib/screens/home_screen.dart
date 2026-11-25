@@ -30,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> {
           PopupMenuButton<String>(
             onSelected: (v) async {
               if (v == 'team') context.push('/team');
+              if (v == 'labels' && context.mounted) await _editLabels(context);
               if (v == 'out') await supa.auth.signOut();
               if (v.startsWith('org:')) {
                 session.switchTo(session.memberships.firstWhere((x) => x.orgId == v.substring(4)));
@@ -37,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'team', child: Text('Team')),
+              if (m.isAdmin) const PopupMenuItem(value: 'labels', child: Text('Storage names')),
               for (final o in session.memberships.where((x) => x.orgId != m.orgId))
                 PopupMenuItem(value: 'org:${o.orgId}', child: Text('Switch to ${o.orgName}')),
               PopupMenuItem(value: 'out', child: Text('Sign out (${session.user?.email ?? ''})')),
@@ -67,6 +69,47 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
+  }
+}
+
+/// Owners/admins choose what their business calls the two storage levels.
+Future<void> _editLabels(BuildContext context) async {
+  final m = session.current!;
+  final c = {
+    'area': TextEditingController(text: m.areaLabel),
+    'areas': TextEditingController(text: m.areasLabel),
+    'spot': TextEditingController(text: m.spotLabel),
+    'spots': TextEditingController(text: m.spotsLabel),
+  };
+  Widget field(String k, String label) => TextField(controller: c[k], decoration: InputDecoration(labelText: label));
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('Storage names'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('What does your business call the parts of a site, and the places stock sits in them? '
+              'e.g. Aisle / Shelf, Station / Rack, Room / Bin.'),
+          const SizedBox(height: 12),
+          Row(children: [Expanded(child: field('area', 'Area (one)')), const SizedBox(width: 12), Expanded(child: field('areas', 'Areas (many)'))]),
+          Row(children: [Expanded(child: field('spot', 'Spot (one)')), const SizedBox(width: 12), Expanded(child: field('spots', 'Spots (many)'))]),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Save')),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  if (c.values.any((x) => x.text.trim().isEmpty)) {
+    if (context.mounted) toast(context, 'All four names are needed');
+    return;
+  }
+  try {
+    await Repo.updateLabels(area: c['area']!.text, areas: c['areas']!.text, spot: c['spot']!.text, spots: c['spots']!.text);
+  } catch (e) {
+    if (context.mounted) showError(context, e);
   }
 }
 
@@ -117,7 +160,7 @@ class _FindTabState extends State<FindTab> with ReloadOnChange {
       if (places.isNotEmpty) const _SectionLabel('Matching places'),
       for (final l in places)
         ListTile(
-          leading: Icon(l.isAisle ? Icons.grid_view : Icons.shelves),
+          leading: Icon(l.isArea ? Icons.grid_view : Icons.shelves),
           title: Text(l.label),
           subtitle: Text(l.fullPath),
           onTap: () => open('/l/${l.id}'),
@@ -143,8 +186,8 @@ class _FindTabState extends State<FindTab> with ReloadOnChange {
           future: items,
           onRefresh: () async => reload(),
           isEmpty: (r) => r.isEmpty,
-          empty: const EmptyState(Icons.inventory_2_outlined,
-              'No items yet. Add them on the Items tab, then tap Record → Add to put them on a shelf.'),
+          empty: EmptyState(Icons.inventory_2_outlined,
+              'No items yet. Add them on the Items tab, then tap Record → Add to put them in a ${session.current!.spotLabel.toLowerCase()}.'),
           builder: (context, r) => ListView.separated(
             padding: const EdgeInsets.only(bottom: 96),
             itemCount: r.length,
@@ -221,10 +264,11 @@ class _PlacesTabState extends State<PlacesTab> with ReloadOnChange {
             onTap: () => context.push('/site/${site.id}'),
           ),
         if (s.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(32),
+          Padding(
+            padding: const EdgeInsets.all(32),
             child: EmptyState(Icons.add_business_outlined,
-                'Add your buildings first, e.g. "Main Shop" and "Warehouse". Then add aisles inside them, and shelves inside the aisles.'),
+                'Add your buildings first, e.g. "Main Shop" and "Warehouse". Then add ${session.current!.areasLabel.toLowerCase()} '
+                'inside them, and ${session.current!.spotsLabel.toLowerCase()} inside those.'),
           ),
         Padding(
           padding: const EdgeInsets.all(16),
@@ -375,7 +419,7 @@ class MovementList extends StatelessWidget {
               ago(m.at),
               if (m.note != null) '"${m.note}"',
             ].join(' · ')),
-            onTap: showItem ? () => context.push('/item/${m.itemId}') : null,
+            onTap: showItem && m.itemId != null ? () => context.push('/item/${m.itemId}') : null,
           );
         },
       );

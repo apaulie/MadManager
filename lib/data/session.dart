@@ -44,11 +44,11 @@ class Session extends ChangeNotifier {
       return;
     }
     try {
-      final rows = await supa.from('member').select('role, org(id, name)').eq('user_id', u.id);
-      memberships = [
-        for (final r in rows)
-          Membership(r['org']['id'] as String, r['org']['name'] as String, r['role'] as String),
-      ]..sort((a, b) => a.orgName.compareTo(b.orgName));
+      final rows = await supa
+          .from('member')
+          .select('role, org(id, name, area_label, areas_label, spot_label, spots_label)')
+          .eq('user_id', u.id);
+      memberships = rows.map(Membership.fromJson).toList()..sort((a, b) => a.orgName.compareTo(b.orgName));
       final keep = memberships.where((m) => m.orgId == current?.orgId);
       current = keep.isNotEmpty ? keep.first : (memberships.isEmpty ? null : memberships.first);
       error = null;

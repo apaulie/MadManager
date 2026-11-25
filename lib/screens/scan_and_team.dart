@@ -7,7 +7,7 @@ import '../data/repo.dart';
 import '../data/session.dart';
 import '../widgets/common.dart';
 
-final _locLink = RegExp(r'/l/([0-9a-fA-F-]{36})');
+final _locLink = RegExp(r'/l/([AP][0-9]+)\b');
 
 /// Point the camera at a bin label → open that bin.
 class ScanScreen extends StatefulWidget {

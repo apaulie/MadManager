@@ -12,14 +12,17 @@ import '../widgets/movement_sheet.dart';
 import 'home_screen.dart';
 import 'labels.dart';
 
+/// Add an area to a site (parent == null) or a spot to an area.
+/// Wording follows the business's own labels (e.g. Aisle / Shelf).
 Future<bool> _addLocation(BuildContext context, {required String siteId, Loc? parent}) async {
-  final what = parent == null ? 'aisle' : (parent.isAisle ? 'shelf' : 'bin');
+  final m = session.current!;
+  final what = parent == null ? m.areaLabel : m.spotLabel;
   final v = await promptFields(context,
-      title: parent == null ? 'New aisle / area' : 'New $what in ${parent.name}',
+      title: parent == null ? 'New ${what.toLowerCase()}' : 'New ${what.toLowerCase()} in ${parent.name}',
       fields: ['Name', 'Label code'],
       required: {'Name'},
       hints: {
-        'Name': parent == null ? 'Aisle B, Walk-in cooler, Back room…' : (parent.isAisle ? 'Shelf 3, Top rack…' : 'Bin 1, Left tote…'),
+        'Name': parent == null ? '${m.areaLabel} B, Walk-in cooler, Back room…' : '${m.spotLabel} 3, Top rack, Bin 1…',
         'Label code': 'Short code printed on the label, e.g. ${parent == null ? 'B' : 'B-03'}',
       });
   if (v == null) return false;
@@ -32,7 +35,7 @@ Future<bool> _addLocation(BuildContext context, {required String siteId, Loc? pa
   }
 }
 
-// ------------------------------------------------------------------ Site: top-level areas
+// ------------------------------------------------------------------ Site: its areas
 class SiteScreen extends StatefulWidget {
   const SiteScreen({super.key, required this.siteId});
   final String siteId;
@@ -58,6 +61,7 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
 
   @override
   Widget build(BuildContext context) {
+    final m = session.current!;
     return FutureBuilder(
       future: data,
       builder: (context, snap) {
@@ -66,7 +70,7 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
           appBar: AppBar(title: Text(site?.name ?? 'Site'), actions: [
             if (site != null)
               IconButton(
-                tooltip: 'Print QR labels for every spot',
+                tooltip: 'Print QR labels for every ${m.spotLabel.toLowerCase()}',
                 icon: const Icon(Icons.print_outlined),
                 onPressed: () => printSiteLabels(context, site),
               ),
@@ -74,19 +78,26 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
           floatingActionButton: FloatingActionButton.extended(
             onPressed: () => _addLocation(context, siteId: widget.siteId),
             icon: const Icon(Icons.add),
-            label: const Text('Add aisle'),
+            label: Text('Add ${m.areaLabel.toLowerCase()}'),
           ),
           body: Loader<(Site?, List<Loc>)>(
             future: data,
             onRefresh: () async => reload(),
             isEmpty: (d) => d.$2.isEmpty,
-            empty: const EmptyState(Icons.grid_view,
-                'Add aisles (or rooms, coolers) first. Then open each aisle and add its shelves. Stock always goes on a shelf.'),
+            empty: EmptyState(Icons.grid_view,
+                'Add ${m.areasLabel.toLowerCase()} first. Then open each one and add its ${m.spotsLabel.toLowerCase()}. '
+                'Stock always goes in a ${m.spotLabel.toLowerCase()}.'),
             builder: (context, d) => ListView(children: [
+              if (site != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Text('ID ${site.id}', style: Theme.of(context).textTheme.bodySmall),
+                ),
               for (final l in d.$2)
                 ListTile(
                   leading: const Icon(Icons.grid_view),
                   title: Text(l.label),
+                  subtitle: Text(l.id),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.push('/l/${l.id}'),
                 ),
@@ -98,7 +109,7 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
   }
 }
 
-// ------------------------------------------------------------------ Location / bin: what's here
+// ------------------------------------------------------------------ Area (its spots) or Spot (its stock)
 class LocationScreen extends StatefulWidget {
   const LocationScreen({super.key, required this.locationId});
   final String locationId;
@@ -120,12 +131,11 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
   Future<_LocData> _load() async {
     final loc = await Repo.location(widget.locationId);
     if (loc == null) return _LocData(null, [], [], []);
-    final r = await Future.wait([
-      Repo.children(siteId: loc.siteId, parentId: loc.id),
-      Repo.stockAt(loc.id),
-      Repo.movements(locationId: loc.id, limit: 20),
-    ]);
-    return _LocData(loc, r[0] as List<Loc>, r[1] as List<StockRow>, r[2] as List<MovementRow>);
+    if (loc.isArea) {
+      return _LocData(loc, await Repo.children(siteId: loc.siteId, parentId: loc.id), [], []);
+    }
+    final r = await Future.wait([Repo.stockAt(loc.id), Repo.movements(locationId: loc.id, limit: 20)]);
+    return _LocData(loc, [], r[0] as List<StockRow>, r[1] as List<MovementRow>);
   }
 
   @override
@@ -139,11 +149,14 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
       showMovementSheet(context, location: loc, kind: kind, itemId: row?.itemId);
 
   Future<void> _delete(Loc loc) async {
+    final m = session.current!;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: Text('Delete ${loc.label}?'),
-        content: const Text('Only possible when it is empty and has nothing nested inside. History is kept.'),
+        content: Text(loc.isArea
+            ? 'Deletes its empty ${m.spotsLabel.toLowerCase()} too. Not possible while any of them holds stock.'
+            : 'Only possible when it is empty. History is kept.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
@@ -161,6 +174,7 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
 
   @override
   Widget build(BuildContext context) {
+    final m = session.current!;
     return FutureBuilder<_LocData>(
       future: data,
       builder: (context, snap) {
@@ -170,23 +184,20 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
             title: Text(loc?.label ?? 'Location'),
             actions: [
               if (loc != null) ...[
-                IconButton(
-                  tooltip: 'QR label',
-                  icon: const Icon(Icons.qr_code_2),
-                  onPressed: () => _showLabel(context, loc),
-                ),
-                if (session.current!.isAdmin)
+                if (!loc.isArea)
+                  IconButton(tooltip: 'QR label', icon: const Icon(Icons.qr_code_2), onPressed: () => _showLabel(context, loc)),
+                if (m.isAdmin)
                   IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(loc)),
               ],
             ],
           ),
           floatingActionButton: loc == null
               ? null
-              : loc.isAisle
+              : loc.isArea
                   ? FloatingActionButton.extended(
                       onPressed: () => _addLocation(context, siteId: loc.siteId, parent: loc),
                       icon: const Icon(Icons.add),
-                      label: const Text('Add shelf'),
+                      label: Text('Add ${m.spotLabel.toLowerCase()}'),
                     )
                   : FloatingActionButton.extended(
                       onPressed: () => _record(loc),
@@ -205,52 +216,47 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
               return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Text(l.fullPath, style: t.bodySmall),
+                  child: Text('${l.fullPath}  ·  ID ${l.id}', style: t.bodySmall),
                 ),
-                if (!l.isAisle || d.stock.isNotEmpty) _Header('On this ${l.kindName} (${d.stock.length})'),
-                if (l.isAisle && d.stock.isNotEmpty)
-                  const ListTile(
-                    dense: true,
-                    leading: Icon(Icons.warning_amber),
-                    title: Text('This stock is loose in the aisle. Use ⋮ → Move to put it on a shelf.'),
-                  ),
-                if (!l.isAisle && d.stock.isEmpty)
-                  const ListTile(dense: true, title: Text('Empty')),
-                for (final s in d.stock)
-                  ListTile(
-                    title: Text(s.itemName),
-                    subtitle: Text('updated ${ago(s.updatedAt)}'),
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text('${s.qty} ${s.unit}', style: t.titleMedium),
-                      PopupMenuButton<String>(
-                        onSelected: (k) => _record(l, kind: k, row: s),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'remove', child: Text('Remove some')),
-                          PopupMenuItem(value: 'move', child: Text('Move elsewhere')),
-                          PopupMenuItem(value: 'adjust', child: Text('Correct the count')),
-                        ],
-                      ),
-                    ]),
-                    onTap: () => context.push('/item/${s.itemId}'),
-                  ),
-                _Header('${l.isAisle ? 'Shelves' : 'Bins'} in ${l.name} (${d.children.length})',
-                    action: TextButton.icon(
-                      onPressed: () => _addLocation(context, siteId: l.siteId, parent: l),
-                      icon: const Icon(Icons.add),
-                      label: Text(l.isAisle ? 'Add shelf' : 'Add bin'),
-                    )),
-                if (l.isAisle && d.children.isEmpty)
-                  const ListTile(dense: true, title: Text('No shelves yet. Add one to start putting stock here.')),
-                for (final c in d.children)
-                  ListTile(
-                    leading: const Icon(Icons.shelves),
-                    title: Text(c.label),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/l/${c.id}'),
-                  ),
-                if (d.history.isNotEmpty) ...[
-                  const _Header('Recent activity'),
-                  MovementList(d.history, shrink: true),
+                if (l.isArea) ...[
+                  _Header('${m.spotsLabel} in ${l.name} (${d.children.length})'),
+                  if (d.children.isEmpty)
+                    ListTile(
+                      dense: true,
+                      title: Text('No ${m.spotsLabel.toLowerCase()} yet. Add one to start putting stock here.'),
+                    ),
+                  for (final c in d.children)
+                    ListTile(
+                      leading: const Icon(Icons.shelves),
+                      title: Text(c.label),
+                      subtitle: Text(c.id),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => context.push('/l/${c.id}'),
+                    ),
+                ] else ...[
+                  _Header('In this ${m.spotLabel.toLowerCase()} (${d.stock.length})'),
+                  if (d.stock.isEmpty) const ListTile(dense: true, title: Text('Empty')),
+                  for (final s in d.stock)
+                    ListTile(
+                      title: Text(s.itemName),
+                      subtitle: Text('${s.itemId} · updated ${ago(s.updatedAt)}'),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text('${s.qty} ${s.unit}', style: t.titleMedium),
+                        PopupMenuButton<String>(
+                          onSelected: (k) => _record(l, kind: k, row: s),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'remove', child: Text('Remove some')),
+                            PopupMenuItem(value: 'move', child: Text('Move elsewhere')),
+                            PopupMenuItem(value: 'adjust', child: Text('Correct the count')),
+                          ],
+                        ),
+                      ]),
+                      onTap: () => context.push('/item/${s.itemId}'),
+                    ),
+                  if (d.history.isNotEmpty) ...[
+                    const _Header('Recent activity'),
+                    MovementList(d.history, shrink: true),
+                  ],
                 ],
               ]);
             },
@@ -283,15 +289,11 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
 }
 
 class _Header extends StatelessWidget {
-  const _Header(this.text, {this.action});
+  const _Header(this.text);
   final String text;
-  final Widget? action;
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 8, 0),
-        child: Row(children: [
-          Expanded(child: Text(text, style: Theme.of(context).textTheme.titleSmall)),
-          ?action,
-        ]),
+        child: Text(text, style: Theme.of(context).textTheme.titleSmall),
       );
 }

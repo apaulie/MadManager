@@ -48,7 +48,7 @@ class Repo {
     return rows.map(StockRow.fromJson).toList();
   }
 
-  static Future<int> recordMovement({
+  static Future<String> recordMovement({
     required String itemId,
     required String kind,
     required int qty,
@@ -66,7 +66,7 @@ class Repo {
       'p_note': note,
     });
     changes.bump();
-    return id as int;
+    return id as String;
   }
 
   static Future<List<MovementRow>> movements({String? itemId, String? locationId, int limit = 100}) async {
@@ -118,19 +118,35 @@ class Repo {
     required String name,
     String? code,
   }) async {
-    await supa.from('location').insert({
-      'org_id': _org,
-      'site_id': siteId,
-      'parent_id': parentId,
-      'name': name.trim(),
-      'code': _nullIfBlank(code),
-    });
+    // no parent → a new area in the site; parent = an area → a new spot in it
+    if (parentId == null) {
+      await supa.from('area').insert({'org_id': _org, 'site_id': siteId, 'name': name.trim(), 'code': _nullIfBlank(code)});
+    } else {
+      await supa.from('spot').insert({'org_id': _org, 'area_id': parentId, 'name': name.trim(), 'code': _nullIfBlank(code)});
+    }
     changes.bump();
   }
 
+  /// Area IDs start with A, spot IDs with P.
   static Future<void> deleteLocation(String id) async {
-    await supa.from('location').delete().eq('id', id);
+    await supa.from(id.startsWith('A') ? 'area' : 'spot').delete().eq('id', id);
     changes.bump();
+  }
+
+  /// Owners/admins rename the storage levels for their business (e.g. Aisle/Shelf).
+  static Future<void> updateLabels({
+    required String area,
+    required String areas,
+    required String spot,
+    required String spots,
+  }) async {
+    await supa.from('org').update({
+      'area_label': area.trim(),
+      'areas_label': areas.trim(),
+      'spot_label': spot.trim(),
+      'spots_label': spots.trim(),
+    }).eq('id', _org);
+    await session.reload();
   }
 
   // ---------------------------------------------------------------- items

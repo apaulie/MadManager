@@ -25,7 +25,7 @@ class DataChanges extends ChangeNotifier {
     _org = orgId;
     if (orgId == null) return;
     final ch = client.channel('org-$orgId');
-    for (final table in ['stock', 'movement', 'item', 'location', 'site']) {
+    for (final table in ['stock', 'movement', 'item', 'area', 'spot', 'site']) {
       ch.onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',

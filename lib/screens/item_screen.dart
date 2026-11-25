@@ -87,6 +87,7 @@ class _ItemScreenState extends State<ItemScreen> with ReloadOnChange {
                 ListTile(
                   title: Text('${d.total} ${i.unit} total', style: t.headlineSmall),
                   subtitle: Text([
+                    'ID ${i.id}',
                     if (i.sku != null) 'SKU ${i.sku}',
                     if (i.reorderPoint != null) 'reorder at ${i.reorderPoint}',
                     if (i.description != null) i.description!,

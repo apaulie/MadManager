@@ -1,10 +1,21 @@
 typedef Json = Map<String, dynamic>;
 
 class Membership {
-  Membership(this.orgId, this.orgName, this.role);
-  final String orgId;
+  Membership.fromJson(Json r)
+      : orgId = r['org']['id'],
+        orgName = r['org']['name'],
+        role = r['role'],
+        areaLabel = r['org']['area_label'] ?? 'Area',
+        areasLabel = r['org']['areas_label'] ?? 'Areas',
+        spotLabel = r['org']['spot_label'] ?? 'Spot',
+        spotsLabel = r['org']['spots_label'] ?? 'Spots';
+  final String orgId; // e.g. B1
   final String orgName;
   final String role;
+
+  /// What this business calls its storage levels, e.g. Aisle/Aisles and Shelf/Shelves.
+  final String areaLabel, areasLabel, spotLabel, spotsLabel;
+
   bool get isAdmin => role == 'owner' || role == 'admin';
 }
 
@@ -40,10 +51,9 @@ class Loc {
   /// Path inside the site, without the site name ("Aisle B › Shelf 3").
   final String path;
 
-  /// 0 = aisle/area (container only), 1 = shelf, 2+ = bin inside a shelf.
+  /// 0 = area (A…, container only), 1 = spot (P…, holds stock).
   final int depth;
-  bool get isAisle => depth == 0;
-  String get kindName => switch (depth) { 0 => 'aisle', 1 => 'shelf', _ => 'bin' };
+  bool get isArea => depth == 0;
 
   String get label => code == null || code!.isEmpty ? name : '$code · $name';
 }
@@ -94,8 +104,8 @@ class MovementRow {
   MovementRow.fromJson(Json j)
       : id = j['id'],
         itemId = j['item_id'],
-        itemName = j['item_name'],
-        unit = j['unit'] ?? 'ea',
+        itemName = j['item_name'] ?? '(deleted item)',
+        unit = j['unit'] ?? '',
         kind = j['kind'],
         qty = j['qty'],
         prevQty = j['prev_qty'],
@@ -104,8 +114,8 @@ class MovementRow {
         toPath = j['to_path'],
         actor = j['actor_email'],
         at = DateTime.parse(j['created_at']).toLocal();
-  final int id;
-  final String itemId;
+  final String id; // e.g. M12
+  final String? itemId; // null if the item was deleted (name is kept)
   final String itemName;
   final String unit;
   final String kind;
@@ -118,8 +128,8 @@ class MovementRow {
   final DateTime at;
 
   String get summary => switch (kind) {
-        'receive' => '+$qty $unit → ${toPath ?? '(deleted bin)'}',
-        'remove' => '−$qty $unit from ${fromPath ?? '(deleted bin)'}',
+        'receive' => '+$qty $unit → ${toPath ?? '(deleted)'}',
+        'remove' => '−$qty $unit from ${fromPath ?? '(deleted)'}',
         'move' => '$qty $unit: ${fromPath ?? '?'} → ${toPath ?? '?'}',
         'adjust' => 'Counted ${prevQty ?? 0} → $qty $unit at ${toPath ?? '?'}',
         _ => kind,
