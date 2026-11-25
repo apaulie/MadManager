@@ -1,0 +1,213 @@
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'models.dart';
+import 'session.dart';
+
+/// All database access for the current org. RLS on the server is the real guard;
+/// the org_id filters here just keep queries scoped and indexed.
+class Repo {
+  static String get _org => session.orgId;
+
+  /// PostgREST filter strings treat , ( ) as syntax — strip them from user input.
+  static String _clean(String q) => q.replaceAll(RegExp(r'[,()%*"\\]'), ' ').trim();
+
+  // ---------------------------------------------------------------- search / stock
+  static Future<List<StockRow>> searchStock(String query) async {
+    final q = _clean(query);
+    var f = supa.from('stock_view').select().eq('org_id', _org);
+    if (q.isNotEmpty) {
+      f = f.or('item_name.ilike.*$q*,sku.ilike.*$q*,location_code.ilike.*$q*,location_path.ilike.*$q*');
+    }
+    final rows = await f.order('item_name').order('location_path').limit(300);
+    return rows.map(StockRow.fromJson).toList();
+  }
+
+  static Future<List<StockRow>> stockAt(String locationId) async {
+    final rows = await supa.from('stock_view').select().eq('location_id', locationId).order('item_name');
+    return rows.map(StockRow.fromJson).toList();
+  }
+
+  static Future<List<StockRow>> stockForItem(String itemId) async {
+    final rows = await supa.from('stock_view').select().eq('item_id', itemId).order('location_path');
+    return rows.map(StockRow.fromJson).toList();
+  }
+
+  static Future<int> recordMovement({
+    required String itemId,
+    required String kind,
+    required int qty,
+    String? fromId,
+    String? toId,
+    String? note,
+  }) async {
+    final id = await supa.rpc('record_movement', params: {
+      'p_org': _org,
+      'p_item': itemId,
+      'p_kind': kind,
+      'p_qty': qty,
+      'p_from': fromId,
+      'p_to': toId,
+      'p_note': note,
+    });
+    return id as int;
+  }
+
+  static Future<List<MovementRow>> movements({String? itemId, String? locationId, int limit = 100}) async {
+    var f = supa.from('movement_view').select().eq('org_id', _org);
+    if (itemId != null) f = f.eq('item_id', itemId);
+    if (locationId != null) f = f.or('from_location_id.eq.$locationId,to_location_id.eq.$locationId');
+    final rows = await f.order('created_at', ascending: false).limit(limit);
+    return rows.map(MovementRow.fromJson).toList();
+  }
+
+  // ---------------------------------------------------------------- sites / locations
+  static Future<List<Site>> sites() async {
+    final rows = await supa.from('site').select().eq('org_id', _org).order('name');
+    return rows.map(Site.fromJson).toList();
+  }
+
+  static Future<Site> createSite(String name, String? address) async {
+    final row = await supa
+        .from('site')
+        .insert({'org_id': _org, 'name': name.trim(), 'address': _nullIfBlank(address)})
+        .select()
+        .single();
+    return Site.fromJson(row);
+  }
+
+  static Future<List<Loc>> allLocations({String? siteId}) async {
+    var f = supa.from('location_view').select().eq('org_id', _org);
+    if (siteId != null) f = f.eq('site_id', siteId);
+    final rows = await f.order('full_path');
+    return rows.map(Loc.fromJson).toList();
+  }
+
+  static Future<List<Loc>> children({required String siteId, String? parentId}) async {
+    var f = supa.from('location_view').select().eq('site_id', siteId);
+    f = parentId == null ? f.isFilter('parent_id', null) : f.eq('parent_id', parentId);
+    final rows = await f.order('code').order('name');
+    return rows.map(Loc.fromJson).toList();
+  }
+
+  static Future<Loc?> location(String id) async {
+    final row = await supa.from('location_view').select().eq('id', id).maybeSingle();
+    return row == null ? null : Loc.fromJson(row);
+  }
+
+  static Future<void> createLocation({
+    required String siteId,
+    String? parentId,
+    required String name,
+    String? code,
+  }) =>
+      supa.from('location').insert({
+        'org_id': _org,
+        'site_id': siteId,
+        'parent_id': parentId,
+        'name': name.trim(),
+        'code': _nullIfBlank(code),
+      });
+
+  static Future<void> deleteLocation(String id) => supa.from('location').delete().eq('id', id);
+
+  // ---------------------------------------------------------------- items
+  static Future<List<Item>> items({String query = ''}) async {
+    final q = _clean(query);
+    var f = supa.from('item').select().eq('org_id', _org).eq('archived', false);
+    if (q.isNotEmpty) f = f.or('name.ilike.*$q*,sku.ilike.*$q*');
+    final rows = await f.order('name').limit(500);
+    return rows.map(Item.fromJson).toList();
+  }
+
+  static Future<Item?> item(String id) async {
+    final row = await supa.from('item').select().eq('id', id).maybeSingle();
+    return row == null ? null : Item.fromJson(row);
+  }
+
+  static Future<Item> createItem({
+    required String name,
+    String? sku,
+    String unit = 'ea',
+    String? description,
+    int? reorderPoint,
+  }) async {
+    final row = await supa
+        .from('item')
+        .insert({
+          'org_id': _org,
+          'name': name.trim(),
+          'sku': _nullIfBlank(sku),
+          'unit': unit.trim().isEmpty ? 'ea' : unit.trim(),
+          'description': _nullIfBlank(description),
+          'reorder_point': reorderPoint,
+        })
+        .select()
+        .single();
+    return Item.fromJson(row);
+  }
+
+  static Future<void> setItemPhoto(String itemId, Uint8List bytes, String ext, String? mime) async {
+    final path = '$_org/items/$itemId-${DateTime.now().millisecondsSinceEpoch}.$ext';
+    await supa.storage.from('photos').uploadBinary(path, bytes,
+        fileOptions: FileOptions(contentType: mime ?? 'image/$ext', upsert: false));
+    await supa.from('item').update({'photo_path': path}).eq('id', itemId);
+  }
+
+  static Future<String?> photoUrl(String? path) async {
+    if (path == null) return null;
+    try {
+      return await supa.storage.from('photos').createSignedUrl(path, 3600);
+    } catch (e) {
+      debugPrint('photo url failed: $e');
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------- members
+  static Future<List<Member>> members() async {
+    final rows = await supa.from('member').select().eq('org_id', _org).order('email');
+    return rows.map(Member.fromJson).toList();
+  }
+
+  static Future<void> addMember(String email, String role) =>
+      supa.rpc('add_member', params: {'p_org': _org, 'p_email': email.trim(), 'p_role': role});
+
+  static Future<void> removeMember(String userId) =>
+      supa.rpc('remove_member', params: {'p_org': _org, 'p_user': userId});
+
+  static Future<String> createOrg(String name) async =>
+      (await supa.rpc('create_org', params: {'p_name': name.trim()})) as String;
+
+  // ---------------------------------------------------------------- realtime
+  /// Calls [onChange] whenever stock or movements change in the current org.
+  static RealtimeChannel watch(VoidCallback onChange) {
+    final org = _org;
+    final ch = supa.channel('org-$org-${DateTime.now().microsecondsSinceEpoch}');
+    for (final table in ['stock', 'movement']) {
+      ch.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: table,
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'org_id', value: org),
+        callback: (_) => onChange(),
+      );
+    }
+    return ch.subscribe();
+  }
+
+  static String? _nullIfBlank(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
+}
+
+/// Turns PostgREST / Postgres errors into something a warehouse worker can read.
+String friendlyError(Object e) {
+  if (e is PostgrestException) {
+    if (e.code == '23505') return 'That already exists (duplicate SKU or name).';
+    if (e.code == '23503') return 'That is still in use — empty it or move its contents first.';
+    if (e.code == '42501') return 'You don\'t have permission to do that.';
+    return e.message;
+  }
+  if (e is AuthException) return e.message;
+  if (e is StorageException) return e.message;
+  return '$e';
+}
