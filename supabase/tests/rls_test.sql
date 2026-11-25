@@ -1,7 +1,7 @@
 -- Tenant-isolation + stock-integrity tests. Run: supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(37);
 
 insert into auth.users (id, email, aud, role) values
   ('11111111-1111-1111-1111-111111111111', 'alice@alpha.test', 'authenticated', 'authenticated'),
@@ -99,6 +99,40 @@ delete from public.item where id = current_setting('t.item')::uuid;
 select is((select count(*)::int from public.item), 1, 'staff cannot delete items (RLS no-op)');
 select throws_ok($$ select public.add_member(current_setting('t.org_a')::uuid, 'bob@bravo.test', 'staff') $$,
                  '42501', null, 'staff cannot add members');
+
+-------------------------------------------------------------------- Readable names (Studio / SQL users)
+select pg_temp.act_as('11111111-1111-1111-1111-111111111111');
+select is((select item_name from public.stock where location_id = current_setting('t.loc2')::uuid), 'Folding table',
+          'stock row carries the item name');
+select is((select location_path from public.stock where location_id = current_setting('t.loc2')::uuid), 'Warehouse › Aisle B › Shelf 3',
+          'stock row carries the location path');
+select is((select to_path from public.movement where kind = 'receive'), 'Warehouse › Aisle B › Shelf 3',
+          'movement row carries the destination path');
+update public.location set name = 'Aisle Z' where id = current_setting('t.loc1')::uuid;
+select is((select location_path from public.stock where location_id = current_setting('t.loc2')::uuid), 'Warehouse › Aisle Z › Shelf 3',
+          'renaming an aisle re-paths shelves and their stock');
+update public.site set name = 'Depot' where id = current_setting('t.site_a')::uuid;
+select is((select full_path from public.location where id = current_setting('t.loc2')::uuid), 'Depot › Aisle Z › Shelf 3',
+          'renaming a site re-paths every location under it');
+update public.item set name = 'Banquet table' where id = current_setting('t.item')::uuid;
+select is((select count(*)::int from public.movement where item_name = 'Banquet table'), 3,
+          'renaming an item updates its history rows');
+update public.location set full_path = 'fake' where id = current_setting('t.loc2')::uuid;
+select is((select full_path from public.location where id = current_setting('t.loc2')::uuid), 'Depot › Aisle Z › Shelf 3',
+          'clients cannot spoof full_path');
+
+-------------------------------------------------------------------- Deleting a business
+select pg_temp.act_as('33333333-3333-3333-3333-333333333333');
+select throws_ok($$ select public.delete_org(current_setting('t.org_a')::uuid) $$, '42501', null, 'staff cannot delete the business');
+select pg_temp.act_as('22222222-2222-2222-2222-222222222222');
+select throws_ok($$ select public.delete_org(current_setting('t.org_a')::uuid) $$, '42501', null, 'outsider cannot delete the business');
+select throws_ok($$ select public.purge_org(current_setting('t.org_a')::uuid) $$, '42501', null, 'purge_org is not callable by clients');
+select pg_temp.act_as('11111111-1111-1111-1111-111111111111');
+select lives_ok($$ select public.delete_org(current_setting('t.org_a')::uuid) $$, 'owner deletes the business (stock, history, nested shelves)');
+reset role;
+select is((select count(*)::int from public.location where org_id = current_setting('t.org_a')::uuid)
+        + (select count(*)::int from public.movement where org_id = current_setting('t.org_a')::uuid)
+        + (select count(*)::int from public.org where id = current_setting('t.org_a')::uuid), 0, 'nothing of the business is left behind');
 
 select * from finish();
 rollback;

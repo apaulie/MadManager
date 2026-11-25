@@ -1,12 +1,29 @@
 // End-to-end flow against the LOCAL Supabase stack (supabase start).
 // Run:  flutter test integration_test -d linux --dart-define=SUPABASE_KEY=sb_publishable_...
+//
+// Data hygiene: uses ONE fixed account (e2e@madmanager.test) and deletes its business
+// before and after every run (delete_org), so runs never pile up test data.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:madmanager/data/session.dart';
 import 'package:madmanager/main.dart' as app;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 final problems = <String>[];
+const testEmail = 'e2e@madmanager.test';
+const testPassword = 'e2e-pass-123';
+
+/// Delete every business the test account belongs to.
+Future<void> deleteTestOrgs() async {
+  final c = Supabase.instance.client;
+  if (c.auth.currentUser?.email != testEmail) return;
+  final rows = await c.from('member').select('org_id').eq('role', 'owner');
+  for (final r in rows) {
+    await c.rpc('delete_org', params: {'p_org': r['org_id']});
+  }
+  debugPrint('cleanup: deleted ${rows.length} test business(es)');
+}
 
 List<String> screenTexts() =>
     find.byType(Text).evaluate().map((e) => (e.widget as Text).data ?? '').where((x) => x.isNotEmpty).toList();
@@ -102,18 +119,23 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('core flow: places → items → find → record (aisle→shelf) → activity', (t) async {
-    final stamp = DateTime.now().millisecondsSinceEpoch;
     await app.main();
     await t.pump(const Duration(seconds: 2));
-    if (Supabase.instance.client.auth.currentUser != null) await Supabase.instance.client.auth.signOut();
-    await pumpUntil(t, find.text('Sign in'));
+    final auth = Supabase.instance.client.auth;
+    if (auth.currentUser != null) await auth.signOut();
 
-    // ---- sign up a fresh user + business
-    await tapText(t, 'New here? Create an account');
-    await fill(t, 'Email', 'e2e$stamp@madmanager.test');
-    await fill(t, 'Password', 'e2e-pass-123');
-    await tapText(t, 'Create account');
-    await fill(t, 'Business name', 'E2E Co $stamp');
+    // fixed test account: sign in, or create it the first time
+    try {
+      await auth.signInWithPassword(email: testEmail, password: testPassword);
+    } on AuthException {
+      await auth.signUp(email: testEmail, password: testPassword);
+    }
+    addTearDown(deleteTestOrgs); // runs even if a step below fails
+    await deleteTestOrgs(); // leftovers from a crashed run
+    await session.reload();
+
+    // ---- create the test business through the UI
+    await fill(t, 'Business name', 'E2E test (auto-deleted)');
     await tapText(t, 'Create');
     await pumpUntil(t, find.text('Find'));
 
