@@ -56,15 +56,18 @@ class Repo {
     String? toId,
     String? note,
   }) async {
-    final id = await supa.rpc('record_movement', params: {
-      'p_org': _org,
-      'p_item': itemId,
-      'p_kind': kind,
-      'p_qty': qty,
-      'p_from': fromId,
-      'p_to': toId,
-      'p_note': note,
-    });
+    final id = await supa.rpc(
+      'record_movement',
+      params: {
+        'p_org': _org,
+        'p_item': itemId,
+        'p_kind': kind,
+        'p_qty': qty,
+        'p_from': fromId,
+        'p_to': toId,
+        'p_note': note,
+      },
+    );
     changes.bump();
     return id as String;
   }
@@ -120,9 +123,19 @@ class Repo {
   }) async {
     // no parent → a new area in the site; parent = an area → a new spot in it
     if (parentId == null) {
-      await supa.from('area').insert({'org_id': _org, 'site_id': siteId, 'name': name.trim(), 'code': _nullIfBlank(code)});
+      await supa.from('area').insert({
+        'org_id': _org,
+        'site_id': siteId,
+        'name': name.trim(),
+        'code': _nullIfBlank(code),
+      });
     } else {
-      await supa.from('spot').insert({'org_id': _org, 'area_id': parentId, 'name': name.trim(), 'code': _nullIfBlank(code)});
+      await supa.from('spot').insert({
+        'org_id': _org,
+        'area_id': parentId,
+        'name': name.trim(),
+        'code': _nullIfBlank(code),
+      });
     }
     changes.bump();
   }
@@ -140,12 +153,15 @@ class Repo {
     required String spot,
     required String spots,
   }) async {
-    await supa.from('org').update({
-      'area_label': area.trim(),
-      'areas_label': areas.trim(),
-      'spot_label': spot.trim(),
-      'spots_label': spots.trim(),
-    }).eq('id', _org);
+    await supa
+        .from('org')
+        .update({
+          'area_label': area.trim(),
+          'areas_label': areas.trim(),
+          'spot_label': spot.trim(),
+          'spots_label': spots.trim(),
+        })
+        .eq('id', _org);
     await session.reload();
   }
 
@@ -188,8 +204,9 @@ class Repo {
 
   static Future<void> setItemPhoto(String itemId, Uint8List bytes, String ext, String? mime) async {
     final path = '$_org/items/$itemId-${DateTime.now().millisecondsSinceEpoch}.$ext';
-    await supa.storage.from('photos').uploadBinary(path, bytes,
-        fileOptions: FileOptions(contentType: mime ?? 'image/$ext', upsert: false));
+    await supa.storage
+        .from('photos')
+        .uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime ?? 'image/$ext', upsert: false));
     await supa.from('item').update({'photo_path': path}).eq('id', itemId);
     changes.bump();
   }
@@ -216,8 +233,18 @@ class Repo {
   static Future<void> removeMember(String userId) =>
       supa.rpc('remove_member', params: {'p_org': _org, 'p_user': userId});
 
-  static Future<String> createOrg(String name) async =>
-      (await supa.rpc('create_org', params: {'p_name': name.trim()})) as String;
+  /// Vendor only. Blank [adminEmail] makes the vendor the business's admin.
+  static Future<String> createOrg(String name, {String? adminEmail}) async {
+    final id = (await supa.rpc(
+      'create_org',
+      params: {
+        'p_name': name.trim(),
+        'p_admin_email': adminEmail == null || adminEmail.trim().isEmpty ? null : adminEmail.trim(),
+      },
+    )) as String;
+    await session.reload();
+    return id;
+  }
 
   static String? _nullIfBlank(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
 }

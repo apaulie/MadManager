@@ -17,14 +17,16 @@ import 'labels.dart';
 Future<bool> _addLocation(BuildContext context, {required String siteId, Loc? parent}) async {
   final m = session.current!;
   final what = parent == null ? m.areaLabel : m.spotLabel;
-  final v = await promptFields(context,
-      title: parent == null ? 'New ${what.toLowerCase()}' : 'New ${what.toLowerCase()} in ${parent.name}',
-      fields: ['Name', 'Label code'],
-      required: {'Name'},
-      hints: {
-        'Name': parent == null ? '${m.areaLabel} B, Walk-in cooler, Back room…' : '${m.spotLabel} 3, Top rack, Bin 1…',
-        'Label code': 'Short code printed on the label, e.g. ${parent == null ? 'B' : 'B-03'}',
-      });
+  final v = await promptFields(
+    context,
+    title: parent == null ? 'New ${what.toLowerCase()}' : 'New ${what.toLowerCase()} in ${parent.name}',
+    fields: ['Name', 'Label code'],
+    required: {'Name'},
+    hints: {
+      'Name': parent == null ? '${m.areaLabel} B, Walk-in cooler, Back room…' : '${m.spotLabel} 3, Top rack, Bin 1…',
+      'Label code': 'Short code printed on the label, e.g. ${parent == null ? 'B' : 'B-03'}',
+    },
+  );
   if (v == null) return false;
   try {
     await Repo.createLocation(siteId: siteId, parentId: parent?.id, name: v['Name']!, code: v['Label code']);
@@ -67,41 +69,50 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
       builder: (context, snap) {
         final site = snap.data?.$1;
         return Scaffold(
-          appBar: AppBar(title: Text(site?.name ?? 'Site'), actions: [
-            if (site != null)
-              IconButton(
-                tooltip: 'Print QR labels for every ${m.spotLabel.toLowerCase()}',
-                icon: const Icon(Icons.print_outlined),
-                onPressed: () => printSiteLabels(context, site),
-              ),
-          ]),
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => _addLocation(context, siteId: widget.siteId),
-            icon: const Icon(Icons.add),
-            label: Text('Add ${m.areaLabel.toLowerCase()}'),
+          appBar: AppBar(
+            title: Text(site?.name ?? 'Site'),
+            actions: [
+              if (site != null && m.canWrite)
+                IconButton(
+                  tooltip: 'Print QR labels for every ${m.spotLabel.toLowerCase()}',
+                  icon: const Icon(Icons.print_outlined),
+                  onPressed: () => printSiteLabels(context, site),
+                ),
+            ],
           ),
+          floatingActionButton: !m.canManage
+              ? null
+              : FloatingActionButton.extended(
+                  onPressed: () => _addLocation(context, siteId: widget.siteId),
+                  icon: const Icon(Icons.add),
+                  label: Text('Add ${m.areaLabel.toLowerCase()}'),
+                ),
           body: Loader<(Site?, List<Loc>)>(
             future: data,
             onRefresh: () async => reload(),
             isEmpty: (d) => d.$2.isEmpty,
-            empty: EmptyState(Icons.grid_view,
-                'Add ${m.areasLabel.toLowerCase()} first. Then open each one and add its ${m.spotsLabel.toLowerCase()}. '
-                'Stock always goes in a ${m.spotLabel.toLowerCase()}.'),
-            builder: (context, d) => ListView(children: [
-              if (site != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Text('ID ${site.id}', style: Theme.of(context).textTheme.bodySmall),
-                ),
-              for (final l in d.$2)
-                ListTile(
-                  leading: const Icon(Icons.grid_view),
-                  title: Text(l.label),
-                  subtitle: Text(l.id),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push('/l/${l.id}'),
-                ),
-            ]),
+            empty: EmptyState(
+              Icons.grid_view,
+              'Add ${m.areasLabel.toLowerCase()} first. Then open each one and add its ${m.spotsLabel.toLowerCase()}. '
+              'Stock always goes in a ${m.spotLabel.toLowerCase()}.',
+            ),
+            builder: (context, d) => ListView(
+              children: [
+                if (site != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text('ID ${site.id}', style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                for (final l in d.$2)
+                  ListTile(
+                    leading: const Icon(Icons.grid_view),
+                    title: Text(l.label),
+                    subtitle: Text(l.id),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/l/${l.id}'),
+                  ),
+              ],
+            ),
           ),
         );
       },
@@ -154,9 +165,11 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
       context: context,
       builder: (c) => AlertDialog(
         title: Text('Delete ${loc.label}?'),
-        content: Text(loc.isArea
-            ? 'Deletes its empty ${m.spotsLabel.toLowerCase()} too. Not possible while any of them holds stock.'
-            : 'Only possible when it is empty. History is kept.'),
+        content: Text(
+          loc.isArea
+              ? 'Deletes its empty ${m.spotsLabel.toLowerCase()} too. Not possible while any of them holds stock.'
+              : 'Only possible when it is empty. History is kept.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
@@ -185,25 +198,29 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
             actions: [
               if (loc != null) ...[
                 if (!loc.isArea)
-                  IconButton(tooltip: 'QR label', icon: const Icon(Icons.qr_code_2), onPressed: () => _showLabel(context, loc)),
-                if (m.isAdmin)
+                  IconButton(
+                    tooltip: 'QR label',
+                    icon: const Icon(Icons.qr_code_2),
+                    onPressed: () => _showLabel(context, loc),
+                  ),
+                if (m.canManage)
                   IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(loc)),
               ],
             ],
           ),
-          floatingActionButton: loc == null
+          floatingActionButton: loc == null || (loc.isArea ? !m.canManage : !m.canWrite)
               ? null
               : loc.isArea
-                  ? FloatingActionButton.extended(
-                      onPressed: () => _addLocation(context, siteId: loc.siteId, parent: loc),
-                      icon: const Icon(Icons.add),
-                      label: Text('Add ${m.spotLabel.toLowerCase()}'),
-                    )
-                  : FloatingActionButton.extended(
-                      onPressed: () => _record(loc),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Put item here'),
-                    ),
+              ? FloatingActionButton.extended(
+                  onPressed: () => _addLocation(context, siteId: loc.siteId, parent: loc),
+                  icon: const Icon(Icons.add),
+                  label: Text('Add ${m.spotLabel.toLowerCase()}'),
+                )
+              : FloatingActionButton.extended(
+                  onPressed: () => _record(loc),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Put item here'),
+                ),
           body: Loader<_LocData>(
             future: data,
             onRefresh: () async => reload(),
@@ -213,52 +230,59 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
               }
               final l = d.loc!;
               final t = Theme.of(context).textTheme;
-              return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Text('${l.fullPath}  ·  ID ${l.id}', style: t.bodySmall),
-                ),
-                if (l.isArea) ...[
-                  _Header('${m.spotsLabel} in ${l.name} (${d.children.length})'),
-                  if (d.children.isEmpty)
-                    ListTile(
-                      dense: true,
-                      title: Text('No ${m.spotsLabel.toLowerCase()} yet. Add one to start putting stock here.'),
-                    ),
-                  for (final c in d.children)
-                    ListTile(
-                      leading: const Icon(Icons.shelves),
-                      title: Text(c.label),
-                      subtitle: Text(c.id),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => context.push('/l/${c.id}'),
-                    ),
-                ] else ...[
-                  _Header('In this ${m.spotLabel.toLowerCase()} (${d.stock.length})'),
-                  if (d.stock.isEmpty) const ListTile(dense: true, title: Text('Empty')),
-                  for (final s in d.stock)
-                    ListTile(
-                      title: Text(s.itemName),
-                      subtitle: Text('${s.itemId} · updated ${ago(s.updatedAt)}'),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text('${s.qty} ${s.unit}', style: t.titleMedium),
-                        PopupMenuButton<String>(
-                          onSelected: (k) => _record(l, kind: k, row: s),
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'remove', child: Text('Remove some')),
-                            PopupMenuItem(value: 'move', child: Text('Move elsewhere')),
-                            PopupMenuItem(value: 'adjust', child: Text('Correct the count')),
+              return ListView(
+                padding: const EdgeInsets.only(bottom: 96),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text('${l.fullPath}  ·  ID ${l.id}', style: t.bodySmall),
+                  ),
+                  if (l.isArea) ...[
+                    _Header('${m.spotsLabel} in ${l.name} (${d.children.length})'),
+                    if (d.children.isEmpty)
+                      ListTile(
+                        dense: true,
+                        title: Text('No ${m.spotsLabel.toLowerCase()} yet. Add one to start putting stock here.'),
+                      ),
+                    for (final c in d.children)
+                      ListTile(
+                        leading: const Icon(Icons.shelves),
+                        title: Text(c.label),
+                        subtitle: Text(c.id),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.push('/l/${c.id}'),
+                      ),
+                  ] else ...[
+                    _Header('In this ${m.spotLabel.toLowerCase()} (${d.stock.length})'),
+                    if (d.stock.isEmpty) const ListTile(dense: true, title: Text('Empty')),
+                    for (final s in d.stock)
+                      ListTile(
+                        title: Text(s.itemName),
+                        subtitle: Text('${s.itemId} · updated ${ago(s.updatedAt)}'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('${s.qty} ${s.unit}', style: t.titleMedium),
+                            if (m.canWrite)
+                              PopupMenuButton<String>(
+                                onSelected: (k) => _record(l, kind: k, row: s),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(value: 'remove', child: Text('Remove some')),
+                                  PopupMenuItem(value: 'move', child: Text('Move elsewhere')),
+                                  PopupMenuItem(value: 'adjust', child: Text('Correct the count')),
+                                ],
+                              ),
                           ],
                         ),
-                      ]),
-                      onTap: () => context.push('/item/${s.itemId}'),
-                    ),
-                  if (d.history.isNotEmpty) ...[
-                    const _Header('Recent activity'),
-                    MovementList(d.history, shrink: true),
+                        onTap: () => context.push('/item/${s.itemId}'),
+                      ),
+                    if (d.history.isNotEmpty) ...[
+                      const _Header('Recent activity'),
+                      MovementList(d.history, shrink: true),
+                    ],
                   ],
                 ],
-              ]);
+              );
             },
           ),
         );
@@ -273,14 +297,20 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
         title: Text(loc.label),
         content: SizedBox(
           width: 260,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            QrImageView(data: Config.locationLink(loc.id), size: 220, backgroundColor: Colors.white),
-            const SizedBox(height: 8),
-            Text(loc.fullPath, textAlign: TextAlign.center),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              QrImageView(data: Config.locationLink(loc.id), size: 220, backgroundColor: Colors.white),
+              const SizedBox(height: 8),
+              Text(loc.fullPath, textAlign: TextAlign.center),
+            ],
+          ),
         ),
         actions: [
-          TextButton(onPressed: () => printLocationLabels(context, [loc], title: loc.label), child: const Text('Print')),
+          TextButton(
+            onPressed: () => printLocationLabels(context, [loc], title: loc.label),
+            child: const Text('Print'),
+          ),
           FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Done')),
         ],
       ),
@@ -293,7 +323,7 @@ class _Header extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 8, 0),
-        child: Text(text, style: Theme.of(context).textTheme.titleSmall),
-      );
+    padding: const EdgeInsets.fromLTRB(16, 16, 8, 0),
+    child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+  );
 }

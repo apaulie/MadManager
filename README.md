@@ -27,6 +27,34 @@ Numbers can have gaps: deleted rows and test runs use numbers up.
 `movement.item_name` / `from_path` / `to_path`. Triggers keep them current on rename, and history keeps its
 text even after the item or spot is deleted.
 
+**Roles** (per business; enforced in the database, the app just hides what you can't do):
+
+| Action | Admin | Manager | User | Viewer |
+|---|:-:|:-:|:-:|:-:|
+| See inventory, Find, history, scan labels | ✅ | ✅ | ✅ | ✅ |
+| Record add / remove / move stock, print labels | ✅ | ✅ | ✅ | ❌ |
+| Count correction | ✅ | ✅ | ✅ note required | ❌ |
+| Create / edit items, item photos | ✅ | ✅ | ✅ | ❌ |
+| Delete / archive items | ✅ | ✅ | ❌ | ❌ |
+| Create / rename / delete sites, areas, spots | ✅ | ✅ | ❌ | ❌ |
+| Storage names, business name | ✅ | ✅ | ❌ | ❌ |
+| Add / remove Users and Viewers | ✅ | ✅ | ❌ | ❌ |
+| Add / remove / change Managers and Admins | ✅ | ❌ | ❌ | ❌ |
+| Delete the business | ✅ | ❌ | ❌ | ❌ |
+| Edit or delete history | ❌ | ❌ | ❌ | ❌ |
+
+The last Admin can't be removed or demoted.
+
+**Creating businesses is vendor-only.** Platform admins (rows in `platform_admin`) create businesses and name each one's first Admin
+(app: setup screen, or menu → New business). Add a vendor account as the DB owner:
+
+```sql
+insert into public.platform_admin (user_id, note)
+  select id, 'vendor' from auth.users where email = 'you@example.com';
+```
+
+Locally, `demo@madmanager.test` (you) and `e2e@madmanager.test` (the UI test) are platform admins.
+
 **Security model** (details in `supabase/migrations/20261126000000_v2_short_ids_areas_spots.sql`):
 - Every table has row-level security, so users only see businesses they belong to.
 - Composite `(org_id, id)` foreign keys stop any row in one business from pointing at another business's rows.
@@ -34,9 +62,9 @@ text even after the item or spot is deleted.
   It takes spot IDs only, so stock can't be put in an area.
 - Views use `security_invoker`, so the caller's RLS applies to them too.
 - Supabase grants EXECUTE on new functions to `authenticated` by default. The migration revokes that and grants back only
-  the 8 client RPCs/helpers; `purge_org` and trigger functions are DB-owner only.
-- Owners delete a whole business with `delete_org()`.
-- `supabase/tests/rls_test.sql` contains 40 pgTAP tests, including cross-tenant attack cases. Run them after **every** schema change.
+  the client RPCs and permission helpers; `purge_org` and trigger functions are DB-owner only.
+- Admins (or the vendor) delete a whole business with `delete_org()`.
+- `supabase/tests/rls_test.sql` contains 65 pgTAP tests: every role's allowed and refused actions, plus cross-tenant attack cases. Run them after **every** schema change.
 
 ## Run it locally
 
@@ -47,7 +75,7 @@ cd ~/Projects/AppDev/MadManager
 supabase start          # ports 553xx (shifted so it can run beside CanWeTalk's 543xx stack)
 supabase status         # copy the "Publishable key"
 supabase migration up   # apply new migrations, KEEPING your data (db reset wipes it)
-supabase test db        # 40 RLS/integrity tests should PASS (runs in a rolled-back transaction)
+supabase test db        # 65 RLS/role/integrity tests should PASS (runs in a rolled-back transaction)
 
 flutter run -d chrome --web-port 8080 \
   --dart-define=SUPABASE_URL=http://127.0.0.1:55321 \
@@ -73,7 +101,7 @@ build (see below), or tunnel it, e.g. `tailscale serve`.
 
 ## First-use flow (what to do at the shop)
 
-1. Sign up → create the business ("Acme Catering").
+1. The vendor creates the business and names its Admin (who signs up first).
 2. Menu → **Storage names**: set what you call areas and spots (default Area/Spot; e.g. Aisle/Shelf).
 3. **Places** → add sites (Main Shop, Warehouse) → add areas → open each one → add its spots.
 4. Site page → 🖨 prints a sheet of QR labels for every spot. Stick them on.

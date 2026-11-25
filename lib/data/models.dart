@@ -2,13 +2,13 @@ typedef Json = Map<String, dynamic>;
 
 class Membership {
   Membership.fromJson(Json r)
-      : orgId = r['org']['id'],
-        orgName = r['org']['name'],
-        role = r['role'],
-        areaLabel = r['org']['area_label'] ?? 'Area',
-        areasLabel = r['org']['areas_label'] ?? 'Areas',
-        spotLabel = r['org']['spot_label'] ?? 'Spot',
-        spotsLabel = r['org']['spots_label'] ?? 'Spots';
+    : orgId = r['org']['id'],
+      orgName = r['org']['name'],
+      role = r['role'],
+      areaLabel = r['org']['area_label'] ?? 'Area',
+      areasLabel = r['org']['areas_label'] ?? 'Areas',
+      spotLabel = r['org']['spot_label'] ?? 'Spot',
+      spotsLabel = r['org']['spots_label'] ?? 'Spots';
   final String orgId; // e.g. B1
   final String orgName;
   final String role;
@@ -16,14 +16,18 @@ class Membership {
   /// What this business calls its storage levels, e.g. Aisle/Aisles and Shelf/Shelves.
   final String areaLabel, areasLabel, spotLabel, spotsLabel;
 
-  bool get isAdmin => role == 'owner' || role == 'admin';
+  /// admin: everything · manager: no business create/delete, no manager/admin changes
+  /// user: stock work + items, no structure · viewer: read only
+  bool get isAdmin => role == 'admin';
+  bool get canManage => role == 'admin' || role == 'manager';
+  bool get canWrite => role != 'viewer';
+  String get roleName => roleNames[role] ?? role;
 }
 
+const roleNames = {'admin': 'Admin', 'manager': 'Manager', 'user': 'User', 'viewer': 'Viewer'};
+
 class Site {
-  Site.fromJson(Json j)
-      : id = j['id'],
-        name = j['name'],
-        address = j['address'];
+  Site.fromJson(Json j) : id = j['id'], name = j['name'], address = j['address'];
   final String id;
   final String name;
   final String? address;
@@ -31,15 +35,15 @@ class Site {
 
 class Loc {
   Loc.fromJson(Json j)
-      : id = j['id'],
-        siteId = j['site_id'],
-        parentId = j['parent_id'],
-        name = j['name'],
-        code = j['code'],
-        siteName = j['site_name'] ?? '',
-        fullPath = j['full_path'] ?? j['name'],
-        path = j['path'] ?? j['name'],
-        depth = j['depth'] ?? 0;
+    : id = j['id'],
+      siteId = j['site_id'],
+      parentId = j['parent_id'],
+      name = j['name'],
+      code = j['code'],
+      siteName = j['site_name'] ?? '',
+      fullPath = j['full_path'] ?? j['name'],
+      path = j['path'] ?? j['name'],
+      depth = j['depth'] ?? 0;
   final String id;
   final String siteId;
   final String? parentId;
@@ -60,13 +64,13 @@ class Loc {
 
 class Item {
   Item.fromJson(Json j)
-      : id = j['id'],
-        name = j['name'],
-        sku = j['sku'],
-        unit = j['unit'] ?? 'ea',
-        description = j['description'],
-        photoPath = j['photo_path'],
-        reorderPoint = j['reorder_point'];
+    : id = j['id'],
+      name = j['name'],
+      sku = j['sku'],
+      unit = j['unit'] ?? 'ea',
+      description = j['description'],
+      photoPath = j['photo_path'],
+      reorderPoint = j['reorder_point'];
   final String id;
   final String name;
   final String? sku;
@@ -78,16 +82,16 @@ class Item {
 
 class StockRow {
   StockRow.fromJson(Json j)
-      : itemId = j['item_id'],
-        itemName = j['item_name'],
-        sku = j['sku'],
-        unit = j['unit'] ?? 'ea',
-        locationId = j['location_id'],
-        locationCode = j['location_code'],
-        locationPath = j['location_path'],
-        siteName = j['site_name'],
-        qty = j['qty'],
-        updatedAt = DateTime.parse(j['updated_at']).toLocal();
+    : itemId = j['item_id'],
+      itemName = j['item_name'],
+      sku = j['sku'],
+      unit = j['unit'] ?? 'ea',
+      locationId = j['location_id'],
+      locationCode = j['location_code'],
+      locationPath = j['location_path'],
+      siteName = j['site_name'],
+      qty = j['qty'],
+      updatedAt = DateTime.parse(j['updated_at']).toLocal();
   final String itemId;
   final String itemName;
   final String? sku;
@@ -102,18 +106,18 @@ class StockRow {
 
 class MovementRow {
   MovementRow.fromJson(Json j)
-      : id = j['id'],
-        itemId = j['item_id'],
-        itemName = j['item_name'] ?? '(deleted item)',
-        unit = j['unit'] ?? '',
-        kind = j['kind'],
-        qty = j['qty'],
-        prevQty = j['prev_qty'],
-        note = j['note'],
-        fromPath = j['from_path'],
-        toPath = j['to_path'],
-        actor = j['actor_email'],
-        at = DateTime.parse(j['created_at']).toLocal();
+    : id = j['id'],
+      itemId = j['item_id'],
+      itemName = j['item_name'] ?? '(deleted item)',
+      unit = j['unit'] ?? '',
+      kind = j['kind'],
+      qty = j['qty'],
+      prevQty = j['prev_qty'],
+      note = j['note'],
+      fromPath = j['from_path'],
+      toPath = j['to_path'],
+      actor = j['actor_email'],
+      at = DateTime.parse(j['created_at']).toLocal();
   final String id; // e.g. M12
   final String? itemId; // null if the item was deleted (name is kept)
   final String itemName;
@@ -128,19 +132,16 @@ class MovementRow {
   final DateTime at;
 
   String get summary => switch (kind) {
-        'receive' => '+$qty $unit → ${toPath ?? '(deleted)'}',
-        'remove' => '−$qty $unit from ${fromPath ?? '(deleted)'}',
-        'move' => '$qty $unit: ${fromPath ?? '?'} → ${toPath ?? '?'}',
-        'adjust' => 'Counted ${prevQty ?? 0} → $qty $unit at ${toPath ?? '?'}',
-        _ => kind,
-      };
+    'receive' => '+$qty $unit → ${toPath ?? '(deleted)'}',
+    'remove' => '−$qty $unit from ${fromPath ?? '(deleted)'}',
+    'move' => '$qty $unit: ${fromPath ?? '?'} → ${toPath ?? '?'}',
+    'adjust' => 'Counted ${prevQty ?? 0} → $qty $unit at ${toPath ?? '?'}',
+    _ => kind,
+  };
 }
 
 class Member {
-  Member.fromJson(Json j)
-      : userId = j['user_id'],
-        email = j['email'],
-        role = j['role'];
+  Member.fromJson(Json j) : userId = j['user_id'], email = j['email'], role = j['role'];
   final String userId;
   final String email;
   final String role;
@@ -148,16 +149,16 @@ class Member {
 
 class ItemSummary {
   ItemSummary.fromJson(Json j)
-      : itemId = j['item_id'],
-        name = j['name'],
-        sku = j['sku'],
-        unit = j['unit'] ?? 'ea',
-        reorderPoint = j['reorder_point'],
-        totalQty = j['total_qty'] ?? 0,
-        locations = [
-          for (final l in (j['locations'] as List? ?? const []))
-            (id: l['location_id'] as String, path: l['path'] as String, code: l['code'] as String?, qty: l['qty'] as int),
-        ];
+    : itemId = j['item_id'],
+      name = j['name'],
+      sku = j['sku'],
+      unit = j['unit'] ?? 'ea',
+      reorderPoint = j['reorder_point'],
+      totalQty = j['total_qty'] ?? 0,
+      locations = [
+        for (final l in (j['locations'] as List? ?? const []))
+          (id: l['location_id'] as String, path: l['path'] as String, code: l['code'] as String?, qty: l['qty'] as int),
+      ];
   final String itemId;
   final String name;
   final String? sku;
@@ -167,7 +168,6 @@ class ItemSummary {
   final List<({String id, String path, String? code, int qty})> locations;
 
   bool get isLow => reorderPoint != null && totalQty <= reorderPoint!;
-  String get whereText => locations.isEmpty
-      ? 'Not stocked anywhere'
-      : locations.map((l) => '${l.path}: ${l.qty}').join('\n');
+  String get whereText =>
+      locations.isEmpty ? 'Not stocked anywhere' : locations.map((l) => '${l.path}: ${l.qty}').join('\n');
 }

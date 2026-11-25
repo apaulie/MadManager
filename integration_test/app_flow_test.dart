@@ -18,7 +18,7 @@ const testPassword = 'e2e-pass-123';
 Future<void> deleteTestOrgs() async {
   final c = Supabase.instance.client;
   if (c.auth.currentUser?.email != testEmail) return;
-  final rows = await c.from('member').select('org_id').eq('role', 'owner');
+  final rows = await c.from('member').select('org_id').eq('role', 'admin');
   for (final r in rows) {
     await c.rpc('delete_org', params: {'p_org': r['org_id']});
   }
@@ -59,6 +59,10 @@ void checkAbsent(Finder f, String what) {
 
 Future<void> tapText(WidgetTester t, String text) async {
   await pumpUntil(t, find.text(text));
+  if (find.text(text).last.hitTestable().evaluate().isEmpty) {
+    await t.ensureVisible(find.text(text).last);
+    await t.pump(const Duration(milliseconds: 300));
+  }
   await t.tap(find.text(text).last);
   await t.pump(const Duration(milliseconds: 400));
 }

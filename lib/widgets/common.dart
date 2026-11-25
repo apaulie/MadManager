@@ -21,14 +21,7 @@ String ago(DateTime t) {
 
 /// FutureBuilder with consistent loading / error / empty states and pull-to-refresh.
 class Loader<T> extends StatelessWidget {
-  const Loader({
-    super.key,
-    required this.future,
-    required this.builder,
-    this.onRefresh,
-    this.isEmpty,
-    this.empty,
-  });
+  const Loader({super.key, required this.future, required this.builder, this.onRefresh, this.isEmpty, this.empty});
 
   final Future<T> future;
   final Widget Function(BuildContext, T) builder;
@@ -54,7 +47,9 @@ class Loader<T> extends StatelessWidget {
         }
         final data = snap.data as T;
         final child = (isEmpty?.call(data) ?? false)
-            ? ListView(children: [Padding(padding: const EdgeInsets.all(32), child: empty)])
+            ? ListView(
+                children: [Padding(padding: const EdgeInsets.all(32), child: empty)],
+              )
             : builder(context, data);
         return onRefresh == null ? child : RefreshIndicator(onRefresh: onRefresh!, child: child);
       },
@@ -69,12 +64,12 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        children: [
-          Icon(icon, size: 48, color: Theme.of(context).colorScheme.outline),
-          const SizedBox(height: 12),
-          Text(text, textAlign: TextAlign.center),
-        ],
-      );
+    children: [
+      Icon(icon, size: 48, color: Theme.of(context).colorScheme.outline),
+      const SizedBox(height: 12),
+      Text(text, textAlign: TextAlign.center),
+    ],
+  );
 }
 
 /// Searchable pick-one dialog (items, locations…).
@@ -89,39 +84,43 @@ Future<T?> pickFrom<T>(
     context: context,
     builder: (context) {
       var filter = '';
-      return StatefulBuilder(builder: (context, setState) {
-        final shown = options
-            .where((o) => '${label(o)} ${subtitle?.call(o) ?? ''}'.toLowerCase().contains(filter.toLowerCase()))
-            .toList();
-        return AlertDialog(
-          title: Text(title),
-          contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          content: SizedBox(
-            width: 420,
-            height: 420,
-            child: Column(children: [
-              TextField(
-                autofocus: true,
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Filter'),
-                onChanged: (v) => setState(() => filter = v),
+      return StatefulBuilder(
+        builder: (context, setState) {
+          final shown = options
+              .where((o) => '${label(o)} ${subtitle?.call(o) ?? ''}'.toLowerCase().contains(filter.toLowerCase()))
+              .toList();
+          return AlertDialog(
+            title: Text(title),
+            contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Filter'),
+                    onChanged: (v) => setState(() => filter = v),
+                  ),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? const Center(child: Text('Nothing matches'))
+                        : ListView.builder(
+                            itemCount: shown.length,
+                            itemBuilder: (_, i) => ListTile(
+                              title: Text(label(shown[i])),
+                              subtitle: subtitle == null ? null : Text(subtitle(shown[i])),
+                              onTap: () => Navigator.pop(context, shown[i]),
+                            ),
+                          ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: shown.isEmpty
-                    ? const Center(child: Text('Nothing matches'))
-                    : ListView.builder(
-                        itemCount: shown.length,
-                        itemBuilder: (_, i) => ListTile(
-                          title: Text(label(shown[i])),
-                          subtitle: subtitle == null ? null : Text(subtitle(shown[i])),
-                          onTap: () => Navigator.pop(context, shown[i]),
-                        ),
-                      ),
-              ),
-            ]),
-          ),
-          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
-        );
-      });
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
+          );
+        },
+      );
     },
   );
 }
@@ -145,22 +144,25 @@ Future<Map<String, String>?> promptFields(
       content: Form(
         key: key,
         child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final f in fields)
-              TextFormField(
-                controller: ctrls[f],
-                autofocus: f == fields.first,
-                keyboardType: numeric.contains(f) ? TextInputType.number : null,
-                decoration: InputDecoration(labelText: required.contains(f) ? '$f *' : f, hintText: hints[f]),
-                validator: (v) {
-                  if (required.contains(f) && (v == null || v.trim().isEmpty)) return 'Required';
-                  if (numeric.contains(f) && v != null && v.trim().isNotEmpty && int.tryParse(v.trim()) == null) {
-                    return 'Whole number';
-                  }
-                  return null;
-                },
-              ),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final f in fields)
+                TextFormField(
+                  controller: ctrls[f],
+                  autofocus: f == fields.first,
+                  keyboardType: numeric.contains(f) ? TextInputType.number : null,
+                  decoration: InputDecoration(labelText: required.contains(f) ? '$f *' : f, hintText: hints[f]),
+                  validator: (v) {
+                    if (required.contains(f) && (v == null || v.trim().isEmpty)) return 'Required';
+                    if (numeric.contains(f) && v != null && v.trim().isNotEmpty && int.tryParse(v.trim()) == null) {
+                      return 'Whole number';
+                    }
+                    return null;
+                  },
+                ),
+            ],
+          ),
         ),
       ),
       actions: [

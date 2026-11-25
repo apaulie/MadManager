@@ -46,40 +46,45 @@ class _SignInScreenState extends State<SignInScreen> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380),
-          child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(24), children: [
-            Icon(Icons.warehouse_outlined, size: 56, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(height: 8),
-            Text('MadManager', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
-            const Text('Know what\'s in every storeroom.', textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            TextField(
-              controller: email,
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: password,
-              obscureText: true,
-              autofillHints: const [AutofillHints.password],
-              onSubmitted: (_) => _go(),
-              decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: busy ? null : _go, child: Text(signUp ? 'Create account' : 'Sign in')),
-            TextButton(
-              onPressed: () => setState(() => signUp = !signUp),
-              child: Text(signUp ? 'Have an account? Sign in' : 'New here? Create an account'),
-            ),
-          ]),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(24),
+            children: [
+              Icon(Icons.warehouse_outlined, size: 56, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(height: 8),
+              Text('MadManager', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
+              const Text('Know what\'s in every storeroom.', textAlign: TextAlign.center),
+              const SizedBox(height: 24),
+              TextField(
+                controller: email,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: password,
+                obscureText: true,
+                autofillHints: const [AutofillHints.password],
+                onSubmitted: (_) => _go(),
+                decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: busy ? null : _go, child: Text(signUp ? 'Create account' : 'Sign in')),
+              TextButton(
+                onPressed: () => setState(() => signUp = !signUp),
+                child: Text(signUp ? 'Have an account? Sign in' : 'New here? Create an account'),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Signed in but not in any organization yet: create one, or wait to be added.
+/// Signed in but not in any business yet. Businesses are created by the vendor
+/// (platform admin); everyone else waits to be added by their manager/admin.
 class SetupScreen extends StatefulWidget {
   const SetupScreen({super.key});
   @override
@@ -88,14 +93,14 @@ class SetupScreen extends StatefulWidget {
 
 class _SetupScreenState extends State<SetupScreen> {
   final name = TextEditingController();
+  final adminEmail = TextEditingController();
   bool busy = false;
 
   Future<void> _create() async {
-    if (name.text.trim().isEmpty) return toast(context, 'Enter your business name');
+    if (name.text.trim().isEmpty) return toast(context, 'Enter the business name');
     setState(() => busy = true);
     try {
-      await Repo.createOrg(name.text);
-      await session.reload();
+      await Repo.createOrg(name.text, adminEmail: adminEmail.text);
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -105,29 +110,57 @@ class _SetupScreenState extends State<SetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Get started'), actions: [
-        IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: () => supa.auth.signOut()),
-      ]),
+      appBar: AppBar(
+        title: const Text('Get started'),
+        actions: [
+          IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: () => supa.auth.signOut()),
+        ],
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
-          child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(24), children: [
-            Text('Set up your business', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            TextField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'Business name', border: OutlineInputBorder()),
-              onSubmitted: (_) => _create(),
-            ),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: busy ? null : _create, child: const Text('Create')),
-            const Divider(height: 48),
-            Text('Joining a team instead?', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text('Ask your manager to add ${session.user?.email} in MadManager → Team, then tap refresh.'),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(onPressed: session.reload, icon: const Icon(Icons.refresh), label: const Text('Refresh')),
-          ]),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(24),
+            children: [
+              if (session.isPlatformAdmin) ...[
+                Text('Create a business', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 4),
+                const Text('Vendor account: you set up businesses for customers.'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Business name', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: adminEmail,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: "Admin's email",
+                    helperText: 'Leave blank to be the admin yourself. They must have signed up first.',
+                    border: OutlineInputBorder(),
+                  ),
+                  onSubmitted: (_) => _create(),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(onPressed: busy ? null : _create, child: const Text('Create')),
+                const Divider(height: 48),
+              ],
+              Text('Waiting to be added', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Text(
+                'You are signed in as ${session.user?.email}, but not part of a business yet. '
+                'Ask your manager or admin to add that email in MadManager → Team, then tap Refresh.',
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: session.reload,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh'),
+              ),
+            ],
+          ),
         ),
       ),
     );

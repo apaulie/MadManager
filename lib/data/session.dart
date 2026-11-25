@@ -25,6 +25,9 @@ class Session extends ChangeNotifier {
   bool ready = false;
   String? error;
   List<Membership> memberships = [];
+
+  /// MadManager vendor account: may create businesses.
+  bool isPlatformAdmin = false;
   Membership? current;
 
   /// Deep link (e.g. a scanned bin) to open once sign-in finishes.
@@ -38,6 +41,7 @@ class Session extends ChangeNotifier {
     if (u == null) {
       memberships = [];
       current = null;
+      isPlatformAdmin = false;
       changes.watchOrg(null);
       ready = true;
       notifyListeners();
@@ -49,6 +53,7 @@ class Session extends ChangeNotifier {
           .select('role, org(id, name, area_label, areas_label, spot_label, spots_label)')
           .eq('user_id', u.id);
       memberships = rows.map(Membership.fromJson).toList()..sort((a, b) => a.orgName.compareTo(b.orgName));
+      isPlatformAdmin = (await supa.rpc('is_platform_admin')) == true;
       final keep = memberships.where((m) => m.orgId == current?.orgId);
       current = keep.isNotEmpty ? keep.first : (memberships.isEmpty ? null : memberships.first);
       error = null;

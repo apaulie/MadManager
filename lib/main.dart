@@ -13,9 +13,11 @@ import 'screens/scan_and_team.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Config.supabaseKey.isEmpty) {
-    runApp(const MaterialApp(
-      home: Scaffold(body: Center(child: Text('Missing SUPABASE_KEY — see README (--dart-define).'))),
-    ));
+    runApp(
+      const MaterialApp(
+        home: Scaffold(body: Center(child: Text('Missing SUPABASE_KEY — see README (--dart-define).'))),
+      ),
+    );
     return;
   }
   await Supabase.initialize(url: Config.supabaseUrl, publishableKey: Config.supabaseKey);
@@ -56,7 +58,10 @@ final router = GoRouter(
     GoRoute(path: '/setup', builder: (_, _) => const SetupScreen()),
     GoRoute(path: '/scan', builder: (_, _) => const ScanScreen()),
     GoRoute(path: '/team', builder: (_, _) => const TeamScreen()),
-    GoRoute(path: '/site/:id', builder: (_, s) => SiteScreen(siteId: s.pathParameters['id']!)),
+    GoRoute(
+      path: '/site/:id',
+      builder: (_, s) => SiteScreen(siteId: s.pathParameters['id']!),
+    ),
     GoRoute(
       path: '/l/:id',
       builder: (_, s) => LocationScreen(key: ValueKey(s.pathParameters['id']), locationId: s.pathParameters['id']!),

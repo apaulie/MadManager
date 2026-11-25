@@ -33,27 +33,35 @@ class _ScanScreenState extends State<ScanScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Scan a bin label')),
-        body: Stack(children: [
-          MobileScanner(
-            onDetect: _onDetect,
-            errorBuilder: (context, error) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text('Camera unavailable: ${error.errorCode.name}.\n'
-                    'Allow camera access (the site must be served over HTTPS on phones).', textAlign: TextAlign.center),
+    appBar: AppBar(title: const Text('Scan a bin label')),
+    body: Stack(
+      children: [
+        MobileScanner(
+          onDetect: _onDetect,
+          errorBuilder: (context, error) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Camera unavailable: ${error.errorCode.name}.\n'
+                'Allow camera access (the site must be served over HTTPS on phones).',
+                textAlign: TextAlign.center,
               ),
             ),
           ),
-          Center(
-            child: Container(
-              width: 240,
-              height: 240,
-              decoration: BoxDecoration(border: Border.all(color: Colors.white, width: 3), borderRadius: BorderRadius.circular(16)),
+        ),
+        Center(
+          child: Container(
+            width: 240,
+            height: 240,
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.white, width: 3),
+              borderRadius: BorderRadius.circular(16),
             ),
           ),
-        ]),
-      );
+        ),
+      ],
+    ),
+  );
 }
 
 /// Owners/admins add teammates (who must have signed up first).
@@ -70,29 +78,43 @@ class _TeamScreenState extends State<TeamScreen> {
       members = Repo.members();
     });
   }
-  bool get admin => session.current!.isAdmin;
+
+  Membership get me => session.current!;
+
+  /// Admins may assign any role; managers only User/Viewer.
+  List<String> get assignable => me.isAdmin ? ['user', 'viewer', 'manager', 'admin'] : ['user', 'viewer'];
+
+  /// Managers may remove users/viewers; admins anyone (the server protects the last admin).
+  bool canRemove(Member m) =>
+      m.userId != session.user?.id && (me.isAdmin || (me.canManage && (m.role == 'user' || m.role == 'viewer')));
 
   Future<void> _add() async {
     final email = TextEditingController();
-    var role = 'staff';
+    var role = 'user';
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
           title: const Text('Add teammate'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('They need to create a MadManager account first.'),
-            TextField(controller: email, decoration: const InputDecoration(labelText: 'Their email')),
-            const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'staff', label: Text('Staff')),
-                ButtonSegment(value: 'admin', label: Text('Admin')),
-              ],
-              selected: {role},
-              onSelectionChanged: (s) => set(() => role = s.first),
-            ),
-          ]),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'They need to create a MadManager account first. Adding someone who is '
+                'already on the team changes their role.',
+              ),
+              TextField(
+                controller: email,
+                decoration: const InputDecoration(labelText: 'Their email'),
+              ),
+              const SizedBox(height: 12),
+              SegmentedButton<String>(
+                segments: [for (final r in assignable) ButtonSegment(value: r, label: Text(roleNames[r]!))],
+                selected: {role},
+                onSelectionChanged: (s) => set(() => role = s.first),
+              ),
+            ],
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
             FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add')),
@@ -111,35 +133,37 @@ class _TeamScreenState extends State<TeamScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Team')),
-        floatingActionButton: admin
-            ? FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.person_add), label: const Text('Add'))
-            : null,
-        body: Loader<List<Member>>(
-          future: members,
-          onRefresh: () async => reload(),
-          builder: (context, ms) => ListView(children: [
-            for (final m in ms)
-              ListTile(
-                leading: const Icon(Icons.person_outline),
-                title: Text(m.email),
-                subtitle: Text(m.role),
-                trailing: admin && m.userId != session.user?.id
-                    ? IconButton(
-                        tooltip: 'Remove',
-                        icon: const Icon(Icons.person_remove_outlined),
-                        onPressed: () async {
-                          try {
-                            await Repo.removeMember(m.userId);
-                            reload();
-                          } catch (e) {
-                            if (context.mounted) showError(context, e);
-                          }
-                        },
-                      )
-                    : null,
-              ),
-          ]),
-        ),
-      );
+    appBar: AppBar(title: const Text('Team')),
+    floatingActionButton: me.canManage
+        ? FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.person_add), label: const Text('Add'))
+        : null,
+    body: Loader<List<Member>>(
+      future: members,
+      onRefresh: () async => reload(),
+      builder: (context, ms) => ListView(
+        children: [
+          for (final m in ms)
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: Text(m.email),
+              subtitle: Text(roleNames[m.role] ?? m.role),
+              trailing: canRemove(m)
+                  ? IconButton(
+                      tooltip: 'Remove',
+                      icon: const Icon(Icons.person_remove_outlined),
+                      onPressed: () async {
+                        try {
+                          await Repo.removeMember(m.userId);
+                          reload();
+                        } catch (e) {
+                          if (context.mounted) showError(context, e);
+                        }
+                      },
+                    )
+                  : null,
+            ),
+        ],
+      ),
+    ),
+  );
 }

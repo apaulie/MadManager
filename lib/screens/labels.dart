@@ -26,32 +26,44 @@ Future<void> printLocationLabels(BuildContext context, List<Loc> locs, {required
   const perPage = 15;
   for (var start = 0; start < locs.length; start += perPage) {
     final page = locs.skip(start).take(perPage).toList();
-    doc.addPage(pw.Page(
-      pageFormat: PdfPageFormat.letter,
-      margin: const pw.EdgeInsets.all(24),
-      build: (_) => pw.GridView(
-        crossAxisCount: 3,
-        childAspectRatio: 1.05,
-        children: [
-          for (final l in page)
-            pw.Container(
-              margin: const pw.EdgeInsets.all(4),
-              padding: const pw.EdgeInsets.all(6),
-              decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.5, color: PdfColors.grey500)),
-              child: pw.Column(children: [
-                pw.Text(l.code?.isNotEmpty == true ? l.code! : l.name,
-                    style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold), maxLines: 1),
-                pw.SizedBox(height: 4),
-                pw.Expanded(
-                  child: pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: Config.locationLink(l.id)),
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.letter,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => pw.GridView(
+          crossAxisCount: 3,
+          childAspectRatio: 1.05,
+          children: [
+            for (final l in page)
+              pw.Container(
+                margin: const pw.EdgeInsets.all(4),
+                padding: const pw.EdgeInsets.all(6),
+                decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.5, color: PdfColors.grey500)),
+                child: pw.Column(
+                  children: [
+                    pw.Text(
+                      l.code?.isNotEmpty == true ? l.code! : l.name,
+                      style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+                      maxLines: 1,
+                    ),
+                    pw.SizedBox(height: 4),
+                    pw.Expanded(
+                      child: pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: Config.locationLink(l.id)),
+                    ),
+                    pw.SizedBox(height: 4),
+                    pw.Text(
+                      l.fullPath,
+                      style: const pw.TextStyle(fontSize: 7),
+                      maxLines: 2,
+                      textAlign: pw.TextAlign.center,
+                    ),
+                  ],
                 ),
-                pw.SizedBox(height: 4),
-                pw.Text(l.fullPath, style: const pw.TextStyle(fontSize: 7), maxLines: 2, textAlign: pw.TextAlign.center),
-              ]),
-            ),
-        ],
+              ),
+          ],
+        ),
       ),
-    ));
+    );
   }
   await Printing.layoutPdf(name: title, onLayout: (_) => doc.save());
 }

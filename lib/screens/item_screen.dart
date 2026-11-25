@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../data/changes.dart';
 import '../data/models.dart';
+import '../data/session.dart';
 import '../data/repo.dart';
 import '../widgets/common.dart';
 import '../widgets/movement_sheet.dart';
@@ -66,7 +67,7 @@ class _ItemScreenState extends State<ItemScreen> with ReloadOnChange {
         final item = snap.data?.item;
         return Scaffold(
           appBar: AppBar(title: Text(item?.name ?? 'Item')),
-          floatingActionButton: item == null
+          floatingActionButton: item == null || !session.current!.canWrite
               ? null
               : FloatingActionButton.extended(
                   onPressed: () => showMovementSheet(context, item: item),
@@ -81,49 +82,65 @@ class _ItemScreenState extends State<ItemScreen> with ReloadOnChange {
               final i = d.item!;
               final t = Theme.of(context).textTheme;
               final low = i.reorderPoint != null && d.total <= i.reorderPoint!;
-              return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
-                if (d.photoUrl != null)
-                  AspectRatio(aspectRatio: 16 / 9, child: Image.network(d.photoUrl!, fit: BoxFit.cover)),
-                ListTile(
-                  title: Text('${d.total} ${i.unit} total', style: t.headlineSmall),
-                  subtitle: Text([
-                    'ID ${i.id}',
-                    if (i.sku != null) 'SKU ${i.sku}',
-                    if (i.reorderPoint != null) 'reorder at ${i.reorderPoint}',
-                    if (i.description != null) i.description!,
-                  ].join(' · ')),
-                  trailing: low ? Chip(label: const Text('Low'), backgroundColor: Theme.of(context).colorScheme.errorContainer) : null,
-                ),
-                OverflowBar(alignment: MainAxisAlignment.start, children: [
-                  TextButton.icon(
-                      onPressed: () => _photo(i, ImageSource.camera),
-                      icon: const Icon(Icons.photo_camera_outlined),
-                      label: const Text('Take photo')),
-                  TextButton.icon(
-                      onPressed: () => _photo(i, ImageSource.gallery),
-                      icon: const Icon(Icons.image_outlined),
-                      label: const Text('Upload photo')),
-                ]),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Text('Where it is', style: t.titleSmall),
-                ),
-                if (d.stock.isEmpty) const ListTile(dense: true, title: Text('Not stocked anywhere')),
-                for (final s in d.stock)
+              return ListView(
+                padding: const EdgeInsets.only(bottom: 96),
+                children: [
+                  if (d.photoUrl != null)
+                    AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Image.network(d.photoUrl!, fit: BoxFit.cover),
+                    ),
                   ListTile(
-                    leading: const Icon(Icons.place_outlined),
-                    title: Text(s.locationPath),
-                    trailing: Text('${s.qty} ${s.unit}', style: t.titleMedium),
-                    onTap: () => context.push('/l/${s.locationId}'),
+                    title: Text('${d.total} ${i.unit} total', style: t.headlineSmall),
+                    subtitle: Text(
+                      [
+                        'ID ${i.id}',
+                        if (i.sku != null) 'SKU ${i.sku}',
+                        if (i.reorderPoint != null) 'reorder at ${i.reorderPoint}',
+                        if (i.description != null) i.description!,
+                      ].join(' · '),
+                    ),
+                    trailing: low
+                        ? Chip(label: const Text('Low'), backgroundColor: Theme.of(context).colorScheme.errorContainer)
+                        : null,
                   ),
-                if (d.history.isNotEmpty) ...[
+                  if (session.current!.canWrite)
+                    OverflowBar(
+                      alignment: MainAxisAlignment.start,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => _photo(i, ImageSource.camera),
+                          icon: const Icon(Icons.photo_camera_outlined),
+                          label: const Text('Take photo'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _photo(i, ImageSource.gallery),
+                          icon: const Icon(Icons.image_outlined),
+                          label: const Text('Upload photo'),
+                        ),
+                      ],
+                    ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    child: Text('History', style: t.titleSmall),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Text('Where it is', style: t.titleSmall),
                   ),
-                  MovementList(d.history, showItem: false, shrink: true),
+                  if (d.stock.isEmpty) const ListTile(dense: true, title: Text('Not stocked anywhere')),
+                  for (final s in d.stock)
+                    ListTile(
+                      leading: const Icon(Icons.place_outlined),
+                      title: Text(s.locationPath),
+                      trailing: Text('${s.qty} ${s.unit}', style: t.titleMedium),
+                      onTap: () => context.push('/l/${s.locationId}'),
+                    ),
+                  if (d.history.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      child: Text('History', style: t.titleSmall),
+                    ),
+                    MovementList(d.history, showItem: false, shrink: true),
+                  ],
                 ],
-              ]);
+              );
             },
           ),
         );
