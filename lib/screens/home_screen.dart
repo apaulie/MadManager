@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/changes.dart';
 import '../data/models.dart';
 import '../data/repo.dart';
 import '../data/session.dart';
@@ -56,7 +56,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
+        onDestinationSelected: (i) => setState(() {
+          tab = i;
+        }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.search), label: 'Find'),
           NavigationDestination(icon: Icon(Icons.warehouse_outlined), label: 'Places'),
@@ -68,31 +70,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// Mixin: reload when stock/movements change anywhere in the org (realtime).
-mixin LiveReload<T extends StatefulWidget> on State<T> {
-  RealtimeChannel? _ch;
-  Timer? _debounce;
-  void reload();
-
-  @override
-  void initState() {
-    super.initState();
-    _ch = Repo.watch(() {
-      _debounce?.cancel();
-      _debounce = Timer(const Duration(milliseconds: 400), () {
-        if (mounted) reload();
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    if (_ch != null) supa.removeChannel(_ch!);
-    super.dispose();
-  }
-}
-
 // ------------------------------------------------------------------ Find: "where is X?"
 class FindTab extends StatefulWidget {
   const FindTab({super.key});
@@ -100,52 +77,105 @@ class FindTab extends StatefulWidget {
   State<FindTab> createState() => _FindTabState();
 }
 
-class _FindTabState extends State<FindTab> with LiveReload {
-  final q = TextEditingController();
-  Timer? _typing;
-  late Future<List<StockRow>> rows = Repo.searchStock('');
+class _FindTabState extends State<FindTab> with ReloadOnChange {
+  late Future<List<ItemSummary>> items = Repo.itemSummaries();
 
   @override
-  void reload() => setState(() => rows = Repo.searchStock(q.text));
+  void reload() {
+    setState(() {
+      items = Repo.itemSummaries();
+    });
+  }
+
+  Future<Iterable<Widget>> _suggestions(BuildContext _, SearchController c) async {
+    final q = c.text.trim();
+    final r = await Future.wait([Repo.itemSummaries(query: q, limit: 8), Repo.searchLocations(q)]);
+    final found = r[0] as List<ItemSummary>;
+    final places = r[1] as List<Loc>;
+    void open(String path) {
+      c.closeView('');
+      context.push(path);
+    }
+
+    if (found.isEmpty && places.isEmpty) {
+      return [ListTile(title: Text(q.isEmpty ? 'Start typing an item, SKU or bin code' : 'Nothing matches "$q"'))];
+    }
+    return [
+      if (found.isNotEmpty) const _SectionLabel('Matching items'),
+      for (final i in found)
+        ListTile(
+          leading: const Icon(Icons.inventory_2_outlined),
+          title: Text(i.name),
+          subtitle: Text(
+            i.locations.isEmpty ? 'Not stocked anywhere' : i.locations.map((l) => l.path).join('  ·  '),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: Text('${i.totalQty} ${i.unit}'),
+          onTap: () => open('/item/${i.itemId}'),
+        ),
+      if (places.isNotEmpty) const _SectionLabel('Matching places'),
+      for (final l in places)
+        ListTile(
+          leading: Icon(l.isAisle ? Icons.grid_view : Icons.shelves),
+          title: Text(l.label),
+          subtitle: Text(l.fullPath),
+          onTap: () => open('/l/${l.id}'),
+        ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     return Column(children: [
       Padding(
         padding: const EdgeInsets.all(12),
-        child: SearchBar(
-          controller: q,
-          hintText: 'Where is… (item, SKU, bin code)',
-          leading: const Icon(Icons.search),
-          onChanged: (_) {
-            _typing?.cancel();
-            _typing = Timer(const Duration(milliseconds: 300), reload);
-          },
+        child: SearchAnchor.bar(
+          isFullScreen: false,
+          barHintText: 'Where is… (item, SKU, bin code)',
+          viewHintText: 'Item, SKU or bin code',
+          viewConstraints: const BoxConstraints(maxHeight: 440),
+          suggestionsBuilder: _suggestions,
         ),
       ),
       Expanded(
-        child: Loader<List<StockRow>>(
-          future: rows,
+        child: Loader<List<ItemSummary>>(
+          future: items,
           onRefresh: () async => reload(),
           isEmpty: (r) => r.isEmpty,
-          empty: EmptyState(Icons.search_off,
-              q.text.isEmpty ? 'Nothing in stock yet. Tap Record → Add to put items on a shelf.' : 'No stock matches "${q.text}".'),
+          empty: const EmptyState(Icons.inventory_2_outlined,
+              'No items yet. Add them on the Items tab, then tap Record → Add to put them on a shelf.'),
           builder: (context, r) => ListView.separated(
             padding: const EdgeInsets.only(bottom: 96),
             itemCount: r.length,
             separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (_, i) => ListTile(
-              title: Text(r[i].itemName),
-              subtitle: Text('${r[i].locationPath}\nupdated ${ago(r[i].updatedAt)}'),
-              isThreeLine: true,
-              trailing: Text('${r[i].qty} ${r[i].unit}', style: Theme.of(context).textTheme.titleMedium),
-              onTap: () => context.push('/l/${r[i].locationId}'),
+              title: Row(children: [
+                Flexible(child: Text(r[i].name)),
+                if (r[i].isLow) ...[
+                  const SizedBox(width: 8),
+                  Text('LOW', style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.bold)),
+                ],
+              ]),
+              subtitle: Text(r[i].whereText),
+              trailing: Text('${r[i].totalQty} ${r[i].unit}', style: Theme.of(context).textTheme.titleMedium),
+              onTap: () => context.push('/item/${r[i].itemId}'),
             ),
           ),
         ),
       ),
     ]);
   }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: Text(text, style: Theme.of(context).textTheme.labelLarge),
+      );
 }
 
 // ------------------------------------------------------------------ Places: sites
@@ -155,9 +185,15 @@ class PlacesTab extends StatefulWidget {
   State<PlacesTab> createState() => _PlacesTabState();
 }
 
-class _PlacesTabState extends State<PlacesTab> {
+class _PlacesTabState extends State<PlacesTab> with ReloadOnChange {
   late Future<List<Site>> sites = Repo.sites();
-  void reload() => setState(() => sites = Repo.sites());
+
+  @override
+  void reload() {
+    setState(() {
+      sites = Repo.sites();
+    });
+  }
 
   Future<void> _add() async {
     final v = await promptFields(context,
@@ -165,7 +201,6 @@ class _PlacesTabState extends State<PlacesTab> {
     if (v == null) return;
     try {
       await Repo.createSite(v['Name']!, v['Address']);
-      reload();
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -189,7 +224,7 @@ class _PlacesTabState extends State<PlacesTab> {
           const Padding(
             padding: EdgeInsets.all(32),
             child: EmptyState(Icons.add_business_outlined,
-                'Add your buildings first — e.g. "Main Shop" and "Warehouse". Then add aisles, shelves and bins inside them.'),
+                'Add your buildings first, e.g. "Main Shop" and "Warehouse". Then add aisles inside them, and shelves inside the aisles.'),
           ),
         Padding(
           padding: const EdgeInsets.all(16),
@@ -207,11 +242,17 @@ class ItemsTab extends StatefulWidget {
   State<ItemsTab> createState() => _ItemsTabState();
 }
 
-class _ItemsTabState extends State<ItemsTab> {
+class _ItemsTabState extends State<ItemsTab> with ReloadOnChange {
   final q = TextEditingController();
   Timer? _typing;
   late Future<List<Item>> items = Repo.items();
-  void reload() => setState(() => items = Repo.items(query: q.text));
+
+  @override
+  void reload() {
+    setState(() {
+      items = Repo.items(query: q.text);
+    });
+  }
 
   Future<void> _add() async {
     final v = await promptFields(context,
@@ -230,7 +271,6 @@ class _ItemsTabState extends State<ItemsTab> {
         reorderPoint: int.tryParse(v['Reorder at']!),
       );
       if (mounted) context.push('/item/${item.id}');
-      reload();
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -286,17 +326,22 @@ class ActivityTab extends StatefulWidget {
   State<ActivityTab> createState() => _ActivityTabState();
 }
 
-class _ActivityTabState extends State<ActivityTab> with LiveReload {
+class _ActivityTabState extends State<ActivityTab> with ReloadOnChange {
   late Future<List<MovementRow>> rows = Repo.movements();
+
   @override
-  void reload() => setState(() => rows = Repo.movements());
+  void reload() {
+    setState(() {
+      rows = Repo.movements();
+    });
+  }
 
   @override
   Widget build(BuildContext context) => Loader<List<MovementRow>>(
         future: rows,
         onRefresh: () async => reload(),
         isEmpty: (r) => r.isEmpty,
-        empty: const EmptyState(Icons.history, 'Every add, remove, move and count shows up here — who, what, when.'),
+        empty: const EmptyState(Icons.history, 'Every add, remove, move and count shows up here: who, what, when.'),
         builder: (context, r) => MovementList(r),
       );
 }

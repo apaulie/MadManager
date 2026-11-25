@@ -5,7 +5,10 @@ import '../data/repo.dart';
 void toast(BuildContext context, String msg) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
-void showError(BuildContext context, Object e) => toast(context, friendlyError(e));
+void showError(BuildContext context, Object e) {
+  debugPrint('MadManager error: $e');
+  toast(context, friendlyError(e));
+}
 
 String ago(DateTime t) {
   final d = DateTime.now().difference(t);

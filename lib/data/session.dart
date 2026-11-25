@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'changes.dart';
 import 'models.dart';
 
 SupabaseClient get supa => Supabase.instance.client;
@@ -37,6 +38,7 @@ class Session extends ChangeNotifier {
     if (u == null) {
       memberships = [];
       current = null;
+      changes.watchOrg(null);
       ready = true;
       notifyListeners();
       return;
@@ -53,12 +55,14 @@ class Session extends ChangeNotifier {
     } catch (e) {
       error = '$e';
     }
+    changes.watchOrg(current?.orgId);
     ready = true;
     notifyListeners();
   }
 
   void switchTo(Membership m) {
     current = m;
+    changes.watchOrg(m.orgId);
     notifyListeners();
   }
 

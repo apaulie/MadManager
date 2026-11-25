@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'changes.dart';
 import 'models.dart';
 import 'session.dart';
 
@@ -12,17 +13,31 @@ class Repo {
   /// PostgREST filter strings treat , ( ) as syntax — strip them from user input.
   static String _clean(String q) => q.replaceAll(RegExp(r'[,()%*"\\]'), ' ').trim();
 
-  // ---------------------------------------------------------------- search / stock
-  static Future<List<StockRow>> searchStock(String query) async {
+  // ---------------------------------------------------------------- find
+  /// Every item (stocked or not) with its total and where it is.
+  static Future<List<ItemSummary>> itemSummaries({String query = '', int limit = 300}) async {
     final q = _clean(query);
-    var f = supa.from('stock_view').select().eq('org_id', _org);
-    if (q.isNotEmpty) {
-      f = f.or('item_name.ilike.*$q*,sku.ilike.*$q*,location_code.ilike.*$q*,location_path.ilike.*$q*');
-    }
-    final rows = await f.order('item_name').order('location_path').limit(300);
-    return rows.map(StockRow.fromJson).toList();
+    var f = supa.from('item_stock_summary').select().eq('org_id', _org).eq('archived', false);
+    if (q.isNotEmpty) f = f.or('name.ilike.*$q*,sku.ilike.*$q*');
+    final rows = await f.order('name').limit(limit);
+    return rows.map(ItemSummary.fromJson).toList();
   }
 
+  /// Aisles/shelves/bins whose name, code or path matches (for the Find dropdown).
+  static Future<List<Loc>> searchLocations(String query, {int limit = 6}) async {
+    final q = _clean(query);
+    if (q.isEmpty) return [];
+    final rows = await supa
+        .from('location_view')
+        .select()
+        .eq('org_id', _org)
+        .or('name.ilike.*$q*,code.ilike.*$q*,full_path.ilike.*$q*')
+        .order('full_path')
+        .limit(limit);
+    return rows.map(Loc.fromJson).toList();
+  }
+
+  // ---------------------------------------------------------------- stock
   static Future<List<StockRow>> stockAt(String locationId) async {
     final rows = await supa.from('stock_view').select().eq('location_id', locationId).order('item_name');
     return rows.map(StockRow.fromJson).toList();
@@ -50,6 +65,7 @@ class Repo {
       'p_to': toId,
       'p_note': note,
     });
+    changes.bump();
     return id as int;
   }
 
@@ -73,6 +89,7 @@ class Repo {
         .insert({'org_id': _org, 'name': name.trim(), 'address': _nullIfBlank(address)})
         .select()
         .single();
+    changes.bump();
     return Site.fromJson(row);
   }
 
@@ -100,16 +117,21 @@ class Repo {
     String? parentId,
     required String name,
     String? code,
-  }) =>
-      supa.from('location').insert({
-        'org_id': _org,
-        'site_id': siteId,
-        'parent_id': parentId,
-        'name': name.trim(),
-        'code': _nullIfBlank(code),
-      });
+  }) async {
+    await supa.from('location').insert({
+      'org_id': _org,
+      'site_id': siteId,
+      'parent_id': parentId,
+      'name': name.trim(),
+      'code': _nullIfBlank(code),
+    });
+    changes.bump();
+  }
 
-  static Future<void> deleteLocation(String id) => supa.from('location').delete().eq('id', id);
+  static Future<void> deleteLocation(String id) async {
+    await supa.from('location').delete().eq('id', id);
+    changes.bump();
+  }
 
   // ---------------------------------------------------------------- items
   static Future<List<Item>> items({String query = ''}) async {
@@ -144,6 +166,7 @@ class Repo {
         })
         .select()
         .single();
+    changes.bump();
     return Item.fromJson(row);
   }
 
@@ -152,6 +175,7 @@ class Repo {
     await supa.storage.from('photos').uploadBinary(path, bytes,
         fileOptions: FileOptions(contentType: mime ?? 'image/$ext', upsert: false));
     await supa.from('item').update({'photo_path': path}).eq('id', itemId);
+    changes.bump();
   }
 
   static Future<String?> photoUrl(String? path) async {
@@ -178,23 +202,6 @@ class Repo {
 
   static Future<String> createOrg(String name) async =>
       (await supa.rpc('create_org', params: {'p_name': name.trim()})) as String;
-
-  // ---------------------------------------------------------------- realtime
-  /// Calls [onChange] whenever stock or movements change in the current org.
-  static RealtimeChannel watch(VoidCallback onChange) {
-    final org = _org;
-    final ch = supa.channel('org-$org-${DateTime.now().microsecondsSinceEpoch}');
-    for (final table in ['stock', 'movement']) {
-      ch.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: table,
-        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'org_id', value: org),
-        callback: (_) => onChange(),
-      );
-    }
-    return ch.subscribe();
-  }
 
   static String? _nullIfBlank(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
 }

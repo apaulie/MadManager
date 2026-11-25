@@ -65,7 +65,11 @@ class TeamScreen extends StatefulWidget {
 
 class _TeamScreenState extends State<TeamScreen> {
   late Future<List<Member>> members = Repo.members();
-  void reload() => setState(() => members = Repo.members());
+  void reload() {
+    setState(() {
+      members = Repo.members();
+    });
+  }
   bool get admin => session.current!.isAdmin;
 
   Future<void> _add() async {

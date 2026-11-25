@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../data/changes.dart';
 import '../data/models.dart';
 import '../data/repo.dart';
 import '../widgets/common.dart';
@@ -24,7 +25,7 @@ class _ItemData {
   int get total => stock.fold(0, (a, s) => a + s.qty);
 }
 
-class _ItemScreenState extends State<ItemScreen> with LiveReload {
+class _ItemScreenState extends State<ItemScreen> with ReloadOnChange {
   late Future<_ItemData> data = _load();
 
   Future<_ItemData> _load() async {
@@ -39,7 +40,11 @@ class _ItemScreenState extends State<ItemScreen> with LiveReload {
   }
 
   @override
-  void reload() => setState(() => data = _load());
+  void reload() {
+    setState(() {
+      data = _load();
+    });
+  }
 
   Future<void> _photo(Item item, ImageSource src) async {
     try {
@@ -48,7 +53,6 @@ class _ItemScreenState extends State<ItemScreen> with LiveReload {
       final bytes = await f.readAsBytes();
       final ext = (f.name.contains('.') ? f.name.split('.').last : 'jpg').toLowerCase();
       await Repo.setItemPhoto(item.id, bytes, ext == 'jpeg' ? 'jpg' : ext, f.mimeType);
-      reload();
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -65,9 +69,7 @@ class _ItemScreenState extends State<ItemScreen> with LiveReload {
           floatingActionButton: item == null
               ? null
               : FloatingActionButton.extended(
-                  onPressed: () async {
-                    if (await showMovementSheet(context, item: item)) reload();
-                  },
+                  onPressed: () => showMovementSheet(context, item: item),
                   icon: const Icon(Icons.swap_vert),
                   label: const Text('Record'),
                 ),

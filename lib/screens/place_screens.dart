@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../config.dart';
+import '../data/changes.dart';
 import '../data/models.dart';
 import '../data/repo.dart';
 import '../data/session.dart';
@@ -11,15 +12,19 @@ import '../widgets/movement_sheet.dart';
 import 'home_screen.dart';
 import 'labels.dart';
 
-Future<bool> _addLocation(BuildContext context, {required String siteId, String? parentId, String? parentName}) async {
+Future<bool> _addLocation(BuildContext context, {required String siteId, Loc? parent}) async {
+  final what = parent == null ? 'aisle' : (parent.isAisle ? 'shelf' : 'bin');
   final v = await promptFields(context,
-      title: parentName == null ? 'New area' : 'New spot inside $parentName',
+      title: parent == null ? 'New aisle / area' : 'New $what in ${parent.name}',
       fields: ['Name', 'Label code'],
       required: {'Name'},
-      hints: {'Name': 'Aisle B, Shelf 3, Walk-in cooler…', 'Label code': 'Short code printed on the bin, e.g. B-03'});
+      hints: {
+        'Name': parent == null ? 'Aisle B, Walk-in cooler, Back room…' : (parent.isAisle ? 'Shelf 3, Top rack…' : 'Bin 1, Left tote…'),
+        'Label code': 'Short code printed on the label, e.g. ${parent == null ? 'B' : 'B-03'}',
+      });
   if (v == null) return false;
   try {
-    await Repo.createLocation(siteId: siteId, parentId: parentId, name: v['Name']!, code: v['Label code']);
+    await Repo.createLocation(siteId: siteId, parentId: parent?.id, name: v['Name']!, code: v['Label code']);
     return true;
   } catch (e) {
     if (context.mounted) showError(context, e);
@@ -35,7 +40,7 @@ class SiteScreen extends StatefulWidget {
   State<SiteScreen> createState() => _SiteScreenState();
 }
 
-class _SiteScreenState extends State<SiteScreen> {
+class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
   late Future<(Site?, List<Loc>)> data = _load();
 
   Future<(Site?, List<Loc>)> _load() async {
@@ -44,7 +49,12 @@ class _SiteScreenState extends State<SiteScreen> {
     return (site, await Repo.children(siteId: widget.siteId));
   }
 
-  void reload() => setState(() => data = _load());
+  @override
+  void reload() {
+    setState(() {
+      data = _load();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,27 +72,23 @@ class _SiteScreenState extends State<SiteScreen> {
               ),
           ]),
           floatingActionButton: FloatingActionButton.extended(
-            onPressed: () async {
-              if (await _addLocation(context, siteId: widget.siteId)) reload();
-            },
+            onPressed: () => _addLocation(context, siteId: widget.siteId),
             icon: const Icon(Icons.add),
-            label: const Text('Add area'),
+            label: const Text('Add aisle'),
           ),
           body: Loader<(Site?, List<Loc>)>(
             future: data,
             onRefresh: () async => reload(),
             isEmpty: (d) => d.$2.isEmpty,
-            empty: const EmptyState(Icons.grid_view, 'Add the big areas first (aisles, rooms, coolers). You can nest shelves and bins inside each one.'),
+            empty: const EmptyState(Icons.grid_view,
+                'Add aisles (or rooms, coolers) first. Then open each aisle and add its shelves. Stock always goes on a shelf.'),
             builder: (context, d) => ListView(children: [
               for (final l in d.$2)
                 ListTile(
                   leading: const Icon(Icons.grid_view),
                   title: Text(l.label),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () async {
-                    await context.push('/l/${l.id}');
-                    reload();
-                  },
+                  onTap: () => context.push('/l/${l.id}'),
                 ),
             ]),
           ),
@@ -108,7 +114,7 @@ class _LocData {
   final List<MovementRow> history;
 }
 
-class _LocationScreenState extends State<LocationScreen> with LiveReload {
+class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
   late Future<_LocData> data = _load();
 
   Future<_LocData> _load() async {
@@ -123,11 +129,14 @@ class _LocationScreenState extends State<LocationScreen> with LiveReload {
   }
 
   @override
-  void reload() => setState(() => data = _load());
-
-  Future<void> _record(Loc loc, {String kind = 'receive', StockRow? row}) async {
-    if (await showMovementSheet(context, location: loc, kind: kind, itemId: row?.itemId, itemName: row?.itemName)) reload();
+  void reload() {
+    setState(() {
+      data = _load();
+    });
   }
+
+  Future<void> _record(Loc loc, {String kind = 'receive', StockRow? row}) =>
+      showMovementSheet(context, location: loc, kind: kind, itemId: row?.itemId);
 
   Future<void> _delete(Loc loc) async {
     final ok = await showDialog<bool>(
@@ -173,11 +182,17 @@ class _LocationScreenState extends State<LocationScreen> with LiveReload {
           ),
           floatingActionButton: loc == null
               ? null
-              : FloatingActionButton.extended(
-                  onPressed: () => _record(loc),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Put item here'),
-                ),
+              : loc.isAisle
+                  ? FloatingActionButton.extended(
+                      onPressed: () => _addLocation(context, siteId: loc.siteId, parent: loc),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add shelf'),
+                    )
+                  : FloatingActionButton.extended(
+                      onPressed: () => _record(loc),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Put item here'),
+                    ),
           body: Loader<_LocData>(
             future: data,
             onRefresh: () async => reload(),
@@ -192,8 +207,14 @@ class _LocationScreenState extends State<LocationScreen> with LiveReload {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(l.fullPath, style: t.bodySmall),
                 ),
-                _Header('In this spot (${d.stock.length})'),
-                if (d.stock.isEmpty)
+                if (!l.isAisle || d.stock.isNotEmpty) _Header('On this ${l.kindName} (${d.stock.length})'),
+                if (l.isAisle && d.stock.isNotEmpty)
+                  const ListTile(
+                    dense: true,
+                    leading: Icon(Icons.warning_amber),
+                    title: Text('This stock is loose in the aisle. Use ⋮ → Move to put it on a shelf.'),
+                  ),
+                if (!l.isAisle && d.stock.isEmpty)
                   const ListTile(dense: true, title: Text('Empty')),
                 for (final s in d.stock)
                   ListTile(
@@ -212,16 +233,17 @@ class _LocationScreenState extends State<LocationScreen> with LiveReload {
                     ]),
                     onTap: () => context.push('/item/${s.itemId}'),
                   ),
-                _Header('Inside ${l.name} (${d.children.length})', action: TextButton.icon(
-                  onPressed: () async {
-                    if (await _addLocation(context, siteId: l.siteId, parentId: l.id, parentName: l.name)) reload();
-                  },
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add'),
-                )),
+                _Header('${l.isAisle ? 'Shelves' : 'Bins'} in ${l.name} (${d.children.length})',
+                    action: TextButton.icon(
+                      onPressed: () => _addLocation(context, siteId: l.siteId, parent: l),
+                      icon: const Icon(Icons.add),
+                      label: Text(l.isAisle ? 'Add shelf' : 'Add bin'),
+                    )),
+                if (l.isAisle && d.children.isEmpty)
+                  const ListTile(dense: true, title: Text('No shelves yet. Add one to start putting stock here.')),
                 for (final c in d.children)
                   ListTile(
-                    leading: const Icon(Icons.subdirectory_arrow_right),
+                    leading: const Icon(Icons.shelves),
                     title: Text(c.label),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push('/l/${c.id}'),

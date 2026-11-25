@@ -26,7 +26,9 @@ class Loc {
         name = j['name'],
         code = j['code'],
         siteName = j['site_name'] ?? '',
-        fullPath = j['full_path'] ?? j['name'];
+        fullPath = j['full_path'] ?? j['name'],
+        path = j['path'] ?? j['name'],
+        depth = j['depth'] ?? 0;
   final String id;
   final String siteId;
   final String? parentId;
@@ -34,6 +36,14 @@ class Loc {
   final String? code;
   final String siteName;
   final String fullPath;
+
+  /// Path inside the site, without the site name ("Aisle B › Shelf 3").
+  final String path;
+
+  /// 0 = aisle/area (container only), 1 = shelf, 2+ = bin inside a shelf.
+  final int depth;
+  bool get isAisle => depth == 0;
+  String get kindName => switch (depth) { 0 => 'aisle', 1 => 'shelf', _ => 'bin' };
 
   String get label => code == null || code!.isEmpty ? name : '$code · $name';
 }
@@ -124,4 +134,30 @@ class Member {
   final String userId;
   final String email;
   final String role;
+}
+
+class ItemSummary {
+  ItemSummary.fromJson(Json j)
+      : itemId = j['item_id'],
+        name = j['name'],
+        sku = j['sku'],
+        unit = j['unit'] ?? 'ea',
+        reorderPoint = j['reorder_point'],
+        totalQty = j['total_qty'] ?? 0,
+        locations = [
+          for (final l in (j['locations'] as List? ?? const []))
+            (id: l['location_id'] as String, path: l['path'] as String, code: l['code'] as String?, qty: l['qty'] as int),
+        ];
+  final String itemId;
+  final String name;
+  final String? sku;
+  final String unit;
+  final int? reorderPoint;
+  final int totalQty;
+  final List<({String id, String path, String? code, int qty})> locations;
+
+  bool get isLow => reorderPoint != null && totalQty <= reorderPoint!;
+  String get whereText => locations.isEmpty
+      ? 'Not stocked anywhere'
+      : locations.map((l) => '${l.path}: ${l.qty}').join('\n');
 }

@@ -1,7 +1,7 @@
 -- Tenant-isolation + stock-integrity tests. Run: supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(22);
+select plan(25);
 
 insert into auth.users (id, email, aud, role) values
   ('11111111-1111-1111-1111-111111111111', 'alice@alpha.test', 'authenticated', 'authenticated'),
@@ -25,26 +25,35 @@ select set_config('t.loc1', ins.id::text, true) from ins;
 with ins as (insert into public.location (org_id, site_id, parent_id, name, code)
         values (current_setting('t.org_a')::uuid, current_setting('t.site_a')::uuid, current_setting('t.loc1')::uuid, 'Shelf 3', 'B-03') returning id)
 select set_config('t.loc2', ins.id::text, true) from ins;
+with ins as (insert into public.location (org_id, site_id, parent_id, name, code)
+        values (current_setting('t.org_a')::uuid, current_setting('t.site_a')::uuid, current_setting('t.loc1')::uuid, 'Shelf 4', 'B-04') returning id)
+select set_config('t.loc3', ins.id::text, true) from ins;
 with ins as (insert into public.item (org_id, name, sku) values (current_setting('t.org_a')::uuid, 'Folding table', 'TBL-6') returning id)
 select set_config('t.item', ins.id::text, true) from ins;
 
+-- loc1 = Aisle B (top level, container only) · loc2 = Shelf 3 · loc3 = Shelf 4
+select throws_ok($$ select public.record_movement(current_setting('t.org_a')::uuid, current_setting('t.item')::uuid,
+                    'receive', 10, null, current_setting('t.loc1')::uuid) $$,
+                 'P0001', 'stock goes on a shelf, not directly in an aisle. Pick a shelf inside it.', 'cannot stock an aisle directly');
 select lives_ok($$ select public.record_movement(current_setting('t.org_a')::uuid, current_setting('t.item')::uuid,
-                    'receive', 10, null, current_setting('t.loc1')::uuid) $$, 'alice receives 10 tables');
-select is((select qty from public.stock where location_id = current_setting('t.loc1')::uuid), 10, 'stock is 10');
+                    'receive', 10, null, current_setting('t.loc2')::uuid) $$, 'alice receives 10 tables onto a shelf');
+select is((select qty from public.stock where location_id = current_setting('t.loc2')::uuid), 10, 'stock is 10');
 
 select throws_ok($$ select public.record_movement(current_setting('t.org_a')::uuid, current_setting('t.item')::uuid,
-                    'remove', 11, current_setting('t.loc1')::uuid, null) $$,
+                    'remove', 11, current_setting('t.loc2')::uuid, null) $$,
                  'P0001', 'not enough stock at the source location', 'cannot remove more than on hand');
 
 select lives_ok($$ select public.record_movement(current_setting('t.org_a')::uuid, current_setting('t.item')::uuid,
-                    'move', 4, current_setting('t.loc1')::uuid, current_setting('t.loc2')::uuid) $$, 'move 4 to shelf');
+                    'move', 4, current_setting('t.loc2')::uuid, current_setting('t.loc3')::uuid) $$, 'move 4 to the other shelf');
 select results_eq($$ select qty from public.stock_view where item_id = current_setting('t.item')::uuid order by qty $$,
                   $$ values (4), (6) $$, 'stock split 6 / 4 after move');
 
 select lives_ok($$ select public.record_movement(current_setting('t.org_a')::uuid, current_setting('t.item')::uuid,
-                    'adjust', 5, null, current_setting('t.loc1')::uuid, 'cycle count') $$, 'count adjust to 5');
+                    'adjust', 5, null, current_setting('t.loc2')::uuid, 'cycle count') $$, 'count adjust to 5');
 select is((select prev_qty from public.movement where kind = 'adjust'), 6, 'adjust records previous qty');
-select is((select count(*)::int from public.movement), 3, 'every change logged');
+select is((select count(*)::int from public.movement), 3, 'every change logged (rejected attempts are not)');
+select is((select total_qty from public.item_stock_summary where item_id = current_setting('t.item')::uuid), 9,
+          'summary totals across shelves (5 + 4)');
 
 select throws_ok($$ insert into public.stock (org_id, item_id, location_id, qty)
                     values (current_setting('t.org_a')::uuid, current_setting('t.item')::uuid, current_setting('t.loc2')::uuid, 999) $$,
@@ -65,6 +74,7 @@ select set_config('t.site_b', ins.id::text, true) from ins;
 select is((select count(*)::int from public.item where org_id = current_setting('t.org_a')::uuid), 0, 'bob cannot read alpha items');
 select is((select count(*)::int from public.stock_view), 0, 'bob sees no stock through the view');
 select is((select count(*)::int from public.movement_view), 0, 'bob sees no movement history');
+select is((select count(*)::int from public.item_stock_summary), 0, 'bob sees no item summaries');
 select throws_ok($$ select public.record_movement(current_setting('t.org_a')::uuid, current_setting('t.item')::uuid,
                     'remove', 1, current_setting('t.loc1')::uuid, null) $$,
                  '42501', null, 'bob cannot move alpha stock');
