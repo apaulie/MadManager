@@ -180,9 +180,11 @@ class _OrgInfoScreenState extends State<OrgInfoScreen> {
       await Repo.updateOrgInfo(widget.orgId, {for (final e in _c.entries) e.key: e.value.text});
       await Repo.saveOrgNotes(widget.orgId, _notes.text);
       if (mounted) {
-        toast(context, 'Organization info saved');
-        context.pop();
+        final messenger = ScaffoldMessenger.of(context);
+        context.pop(); // leave first…
+        messenger.showSnackBar(const SnackBar(content: Text('Organization info saved')));
       }
+      await session.reload(); // …then refresh names/contacts everywhere
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -272,7 +274,26 @@ class _OrgInfoScreenState extends State<OrgInfoScreen> {
   }
 }
 
-// ------------------------------------------------------------------ Manage organizations (admins of 2+)
+// ------------------------------------------------------------------ Organizations (anyone in 2+)
+/// Shown in the ☰ menu when you belong to 2+ businesses. Admins of any of them "manage";
+/// everyone else just switches. Same page, actions filtered per card by your role there.
+bool get showOrgsPage => session.memberships.length >= 2;
+String get orgsPageTitle => session.memberships.any((m) => m.isAdmin) ? 'Manage organizations' : 'Switch organization';
+
+class _RoleTag extends StatelessWidget {
+  const _RoleTag(this.role);
+  final String role;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    decoration: BoxDecoration(
+      border: Border.all(color: Theme.of(context).colorScheme.outline, width: 1.5),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(role, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+  );
+}
+
 class ManageOrgsScreen extends StatelessWidget {
   const ManageOrgsScreen({super.key});
 
@@ -332,13 +353,14 @@ class ManageOrgsScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        final mine = session.memberships.where((m) => m.isAdmin).toList();
+        // One page for everyone in 2+ businesses: Open on every card; Edit/Delete only where you're Admin.
+        final mine = session.memberships;
         return Scaffold(
-          appBar: AppBar(title: const Text('Manage organizations')),
+          appBar: AppBar(title: Text(orgsPageTitle)),
           body: ListView(
             padding: const EdgeInsets.only(bottom: 40),
             children: [
-              SectionHeader('Organizations you administer (${mine.length})'),
+              SectionHeader('Your organizations (${mine.length})'),
               for (final m in mine)
                 RowCard(
                   icon: Icons.business,
@@ -350,16 +372,19 @@ class ManageOrgsScreen extends StatelessWidget {
                     if (m.info.contactName != null) 'contact: ${m.info.contactName}',
                     if (m.info.phone != null) m.info.phone!,
                   ].join('  ·  '),
+                  trailing: _RoleTag(m.roleName),
                   onTap: () => _open(context, m),
                   actions: [
                     RowAction('Open', Icons.login, () async => _open(context, m)),
-                    RowAction('Edit info', Icons.edit, () => context.push('/org/${m.orgId}')),
-                    RowAction(
-                      'Delete organization',
-                      Icons.delete_forever,
-                      destructive: true,
-                      () => _delete(context, m),
-                    ),
+                    if (m.isAdmin) ...[
+                      RowAction('Edit info', Icons.edit, () => context.push('/org/${m.orgId}')),
+                      RowAction(
+                        'Delete organization',
+                        Icons.delete_forever,
+                        destructive: true,
+                        () => _delete(context, m),
+                      ),
+                    ],
                   ],
                 ),
             ],

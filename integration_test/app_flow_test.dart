@@ -162,6 +162,16 @@ Future<void> tapTooltip(WidgetTester t, String tooltip) async {
   await t.pump(const Duration(milliseconds: 500));
 }
 
+/// Close an open popup menu (Escape isn't always delivered; tap the barrier if needed).
+Future<void> closeMenu(WidgetTester t) async {
+  await t.sendKeyEvent(LogicalKeyboardKey.escape);
+  await t.pump(const Duration(milliseconds: 400));
+  if (find.byType(PopupMenuItem<int>).evaluate().isNotEmpty || find.byType(PopupMenuItem<String>).evaluate().isNotEmpty) {
+    await t.tapAt(const Offset(8, 600));
+    await t.pump(const Duration(milliseconds: 400));
+  }
+}
+
 /// Open the ☰ menu and pick [entry].
 Future<void> menu(WidgetTester t, String entry) async {
   await tapTooltip(t, 'Menu');
@@ -429,7 +439,7 @@ void main() {
     await check(t, find.text('Edit item'), 'user: item menu offers Edit');
     checkAbsent(find.text('Delete item'), 'user: item menu has no Delete');
     await snap(t, '09-item-menu-user');
-    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await closeMenu(t);
     await t.pump(const Duration(milliseconds: 500));
     await tapText(t, 'Places');
     await pumpUntil(t, find.text('Warehouse 2'));
@@ -440,7 +450,7 @@ void main() {
     await signInAs(t, testEmail);
     await tapTooltip(t, 'Menu');
     checkAbsent(find.text('Manage organizations'), 'admin of one business: no Manage organizations');
-    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await closeMenu(t);
     await t.pump(const Duration(milliseconds: 400));
     await Repo.createOrg('E2E second (auto-deleted)');
     await t.pump(const Duration(seconds: 1));
@@ -452,6 +462,22 @@ void main() {
     await tapText(t, 'Open');
     await check(t, find.textContaining('Admin ·'), 'back on home after Open');
     await check(t, find.text('E2E second (auto-deleted)'), 'Open switches the app to that business');
+
+    // ---- non-admin in 2 businesses: same page, read-only "Switch organization"
+    await Repo.addMember(staffEmail, 'viewer'); // into the second business (now open)
+    await signInAs(t, staffEmail); // staff = User in the first, Viewer in the second
+    await menu(t, 'Switch organization');
+    await check(t, find.text('Switch organization'), 'non-admin gets the read-only Switch organization page');
+    await pumpUntil(t, optionsOf('E2E test (auto-deleted)'));
+    await t.tap(optionsOf('E2E test (auto-deleted)'));
+    await t.pump(const Duration(milliseconds: 500));
+    await check(t, find.text('Open'), 'non-admin card menu offers Open');
+    checkAbsent(find.text('Edit info'), 'non-admin card menu has no Edit info');
+    checkAbsent(find.text('Delete organization'), 'non-admin card menu has no Delete');
+    await snap(t, '14-switch-org-nonadmin');
+    await tapText(t, 'Open');
+    await check(t, find.textContaining('User ·'), 'switching changes business and role (now User)');
+    await check(t, find.text('E2E test (auto-deleted)'), 'non-admin Open switches the business');
 
     debugPrint('PROBLEMS: $problems');
     expect(problems, isEmpty);

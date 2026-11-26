@@ -52,8 +52,9 @@ History rows have no menu (append-only). Deleting something that still holds sto
 **Organization info & contacts:** admins edit the business's address, phone, email, website and main
 contact (☰ → Organization info) plus private admin notes. Everyone sees the shared parts on ☰ → Contacts,
 together with each site's manager and phone (set per site), with tap-to-call/email. Admin notes live in
-`org_private` and are invisible to managers, users and viewers. Admins of 2+ businesses get
-☰ → Manage organizations (open, edit info, delete with type-the-name confirmation).
+`org_private` and are invisible to managers, users and viewers. Anyone in 2+ businesses gets one shared
+page in the ☰ menu: "Manage organizations" if they administer any of them, otherwise "Switch organization".
+Every card has Open; Edit info / Delete (type-the-name confirmation) only on cards where they're Admin.
 
 **Button rule:** the yellow floating button is only for the main stock action (Record / Put item here).
 Creating something in a list is always the yellow circle **+** in that list's header.

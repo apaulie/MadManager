@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../widgets/actions.dart';
 import '../widgets/common.dart';
 import '../widgets/movement_sheet.dart';
+import 'org_screens.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -76,8 +77,7 @@ class _HomeScreenState extends State<HomeScreen> {
             itemBuilder: (_) => [
               _menuItem('contacts', Icons.contact_phone_outlined, 'Contacts'),
               if (m.isAdmin) _menuItem('orginfo', Icons.business, 'Organization info'),
-              if (session.memberships.where((x) => x.isAdmin).length >= 2)
-                _menuItem('orgs', Icons.domain, 'Manage organizations'),
+              if (showOrgsPage) _menuItem('orgs', Icons.domain, orgsPageTitle),
               _menuItem('team', Icons.groups_outlined, 'Team'),
               if (m.canManage) _menuItem('labels', Icons.label_outline, 'Storage names'),
               if (session.isPlatformAdmin) _menuItem('newbiz', Icons.add_business_outlined, 'New business (vendor)'),

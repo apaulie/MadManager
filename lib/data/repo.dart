@@ -175,11 +175,12 @@ class Repo {
 
   // ---------------------------------------------------------------- organization info (admins edit)
   /// [values] maps column → text (blank clears it). Name can't be blank.
+  /// Caller refreshes the session afterwards (after leaving the edit screen: reloading the
+  /// session while a page is popping made the router re-check routes mid-pop and keep it open).
   static Future<void> updateOrgInfo(String orgId, Map<String, String> values) async {
     await _update('org', orgId, {
       for (final e in values.entries) e.key: e.key == 'name' ? e.value.trim() : _nullIfBlank(e.value),
     });
-    await session.reload();
   }
 
   /// Admin-only notes (null for everyone else: the database hides the row).
