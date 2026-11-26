@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'session.dart';
+
 /// One app-wide "data changed" signal.
 ///  * bumped by Repo after every local write (instant, no network round-trip), and
 ///  * bumped by ONE realtime channel per org when another device changes stock/movements.
@@ -47,7 +49,7 @@ mixin ReloadOnChange<T extends StatefulWidget> on State<T> {
   void reload();
 
   void _onChange() {
-    if (mounted) reload();
+    if (mounted && session.current != null) reload(); // skip after sign-out
   }
 
   @override

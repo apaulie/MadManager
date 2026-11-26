@@ -7,6 +7,8 @@ import '../data/changes.dart';
 import '../data/models.dart';
 import '../data/repo.dart';
 import '../data/session.dart';
+import '../theme.dart';
+import '../widgets/actions.dart';
 import '../widgets/common.dart';
 import '../widgets/movement_sheet.dart';
 import 'home_screen.dart';
@@ -78,6 +80,7 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
                   icon: const Icon(Icons.print_outlined),
                   onPressed: () => printSiteLabels(context, site),
                 ),
+              if (site != null) RowMenu(siteActions(context, site, onDeleted: popAfterDelete(context))),
             ],
           ),
           floatingActionButton: !m.canManage
@@ -97,18 +100,15 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
               'Stock always goes in a ${m.spotLabel.toLowerCase()}.',
             ),
             builder: (context, d) => ListView(
+              padding: const EdgeInsets.only(bottom: 110),
               children: [
-                if (site != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: Text('ID ${site.id}', style: Theme.of(context).textTheme.bodySmall),
-                  ),
+                SectionHeader('${m.areasLabel} (${d.$2.length})', trailing: site == null ? null : _IdChip(site.id)),
                 for (final l in d.$2)
-                  ListTile(
-                    leading: const Icon(Icons.grid_view),
-                    title: Text(l.label),
-                    subtitle: Text(l.id),
-                    trailing: const Icon(Icons.chevron_right),
+                  RowCard(
+                    icon: Icons.grid_view,
+                    title: l.label,
+                    subtitle: l.id,
+                    actions: locationActions(context, l),
                     onTap: () => context.push('/l/${l.id}'),
                   ),
               ],
@@ -156,33 +156,17 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
     });
   }
 
-  Future<void> _record(Loc loc, {String kind = 'receive', StockRow? row}) =>
-      showMovementSheet(context, location: loc, kind: kind, itemId: row?.itemId);
-
-  Future<void> _delete(Loc loc) async {
-    final m = session.current!;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Delete ${loc.label}?'),
-        content: Text(
-          loc.isArea
-              ? 'Deletes its empty ${m.spotsLabel.toLowerCase()} too. Not possible while any of them holds stock.'
-              : 'Only possible when it is empty. History is kept.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await Repo.deleteLocation(loc.id);
-      if (mounted) context.pop();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
+  /// Quick stock actions on a row in this spot.
+  List<RowAction> _stockActions(Loc l, StockRow s) {
+    final me = session.current!;
+    if (!me.canWrite) return [];
+    Future<void> rec(String kind) => showMovementSheet(context, location: l, kind: kind, itemId: s.itemId);
+    return [
+      RowAction('Add more', Icons.add_circle_outline, () => rec('receive')),
+      RowAction('Remove some', Icons.remove_circle_outline, () => rec('remove')),
+      RowAction('Move elsewhere', Icons.swap_horiz, () => rec('move')),
+      RowAction('Correct the count', Icons.fact_check_outlined, () => rec('adjust')),
+    ];
   }
 
   @override
@@ -196,16 +180,13 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
           appBar: AppBar(
             title: Text(loc?.label ?? 'Location'),
             actions: [
-              if (loc != null) ...[
-                if (!loc.isArea)
-                  IconButton(
-                    tooltip: 'QR label',
-                    icon: const Icon(Icons.qr_code_2),
-                    onPressed: () => _showLabel(context, loc),
-                  ),
-                if (m.canManage)
-                  IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(loc)),
-              ],
+              if (loc != null && !loc.isArea)
+                IconButton(
+                  tooltip: 'QR label',
+                  icon: const Icon(Icons.qr_code_2),
+                  onPressed: () => _showLabel(context, loc),
+                ),
+              if (loc != null) RowMenu(locationActions(context, loc, onDeleted: popAfterDelete(context))),
             ],
           ),
           floatingActionButton: loc == null || (loc.isArea ? !m.canManage : !m.canWrite)
@@ -217,7 +198,7 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
                   label: Text('Add ${m.spotLabel.toLowerCase()}'),
                 )
               : FloatingActionButton.extended(
-                  onPressed: () => _record(loc),
+                  onPressed: () => showMovementSheet(context, location: loc),
                   icon: const Icon(Icons.add),
                   label: const Text('Put item here'),
                 ),
@@ -229,55 +210,43 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
                 return const EmptyState(Icons.link_off, 'This location doesn\'t exist or belongs to another business.');
               }
               final l = d.loc!;
-              final t = Theme.of(context).textTheme;
               return ListView(
-                padding: const EdgeInsets.only(bottom: 96),
+                padding: const EdgeInsets.only(bottom: 110),
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: Text('${l.fullPath}  ·  ID ${l.id}', style: t.bodySmall),
-                  ),
+                  _PathBanner(path: l.fullPath, id: l.id),
                   if (l.isArea) ...[
-                    _Header('${m.spotsLabel} in ${l.name} (${d.children.length})'),
+                    SectionHeader('${m.spotsLabel} in ${l.name} (${d.children.length})'),
                     if (d.children.isEmpty)
-                      ListTile(
-                        dense: true,
-                        title: Text('No ${m.spotsLabel.toLowerCase()} yet. Add one to start putting stock here.'),
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: EmptyState(
+                          Icons.shelves,
+                          'No ${m.spotsLabel.toLowerCase()} yet. Add one to start putting stock here.',
+                        ),
                       ),
                     for (final c in d.children)
-                      ListTile(
-                        leading: const Icon(Icons.shelves),
-                        title: Text(c.label),
-                        subtitle: Text(c.id),
-                        trailing: const Icon(Icons.chevron_right),
+                      RowCard(
+                        icon: Icons.shelves,
+                        title: c.label,
+                        subtitle: c.id,
+                        actions: locationActions(context, c),
                         onTap: () => context.push('/l/${c.id}'),
                       ),
                   ] else ...[
-                    _Header('In this ${m.spotLabel.toLowerCase()} (${d.stock.length})'),
-                    if (d.stock.isEmpty) const ListTile(dense: true, title: Text('Empty')),
+                    SectionHeader('In this ${m.spotLabel.toLowerCase()} (${d.stock.length})'),
+                    if (d.stock.isEmpty)
+                      const Padding(padding: EdgeInsets.all(24), child: EmptyState(Icons.inbox_outlined, 'Empty')),
                     for (final s in d.stock)
-                      ListTile(
-                        title: Text(s.itemName),
-                        subtitle: Text('${s.itemId} · updated ${ago(s.updatedAt)}'),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('${s.qty} ${s.unit}', style: t.titleMedium),
-                            if (m.canWrite)
-                              PopupMenuButton<String>(
-                                onSelected: (k) => _record(l, kind: k, row: s),
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(value: 'remove', child: Text('Remove some')),
-                                  PopupMenuItem(value: 'move', child: Text('Move elsewhere')),
-                                  PopupMenuItem(value: 'adjust', child: Text('Correct the count')),
-                                ],
-                              ),
-                          ],
-                        ),
+                      RowCard(
+                        icon: Icons.inventory_2_outlined,
+                        title: s.itemName,
+                        subtitle: '${s.itemId}  ·  updated ${ago(s.updatedAt)}',
+                        trailing: QtyBadge(s.qty, s.unit),
+                        actions: _stockActions(l, s),
                         onTap: () => context.push('/item/${s.itemId}'),
                       ),
                     if (d.history.isNotEmpty) ...[
-                      const _Header('Recent activity'),
+                      const SectionHeader('Recent activity'),
                       MovementList(d.history, shrink: true),
                     ],
                   ],
@@ -318,12 +287,51 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header(this.text);
-  final String text;
+/// Where am I: full path + ID, in a bold strip under the app bar.
+class _PathBanner extends StatelessWidget {
+  const _PathBanner({required this.path, required this.id});
+  final String path;
+  final String id;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 16, 8, 0),
-    child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    color: MM.safety,
+    padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
+    child: Row(
+      children: [
+        const Icon(Icons.place, color: MM.ink),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            path,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: MM.ink),
+          ),
+        ),
+        _IdChip(id, dark: true),
+      ],
+    ),
+  );
+}
+
+class _IdChip extends StatelessWidget {
+  const _IdChip(this.id, {this.dark = false});
+  final String id;
+  final bool dark;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    decoration: BoxDecoration(
+      color: dark ? MM.ink : Theme.of(context).colorScheme.primary,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(
+      id,
+      style: TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w900,
+        letterSpacing: 0.5,
+        color: dark ? Colors.white : Theme.of(context).colorScheme.onPrimary,
+      ),
+    ),
   );
 }

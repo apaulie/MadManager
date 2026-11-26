@@ -141,8 +141,33 @@ class Repo {
   }
 
   /// Area IDs start with A, spot IDs with P.
-  static Future<void> deleteLocation(String id) async {
-    await supa.from(id.startsWith('A') ? 'area' : 'spot').delete().eq('id', id);
+  static String _locTable(String id) => id.startsWith('A') ? 'area' : 'spot';
+
+  static Future<void> updateLocation(String id, {required String name, String? code}) =>
+      _update(_locTable(id), id, {'name': name.trim(), 'code': _nullIfBlank(code)});
+
+  static Future<void> deleteLocation(String id) => _delete(_locTable(id), id);
+
+  static Future<void> updateSite(String id, {required String name, String? address}) =>
+      _update('site', id, {'name': name.trim(), 'address': _nullIfBlank(address)});
+
+  static Future<void> deleteSite(String id) => _delete('site', id);
+
+  // RLS turns a forbidden UPDATE/DELETE into "0 rows" instead of an error. Ask for the
+  // affected ids back so the user hears "no permission" rather than a silent no-op.
+  static Future<void> _update(String table, String id, Map<String, dynamic> values) async {
+    final rows = await supa.from(table).update(values).eq('id', id).select('id');
+    if (rows.isEmpty) {
+      throw const PostgrestException(message: "You don't have permission to change that.", code: '42501');
+    }
+    changes.bump();
+  }
+
+  static Future<void> _delete(String table, String id) async {
+    final rows = await supa.from(table).delete().eq('id', id).select('id');
+    if (rows.isEmpty) {
+      throw const PostgrestException(message: "You don't have permission to delete that.", code: '42501');
+    }
     changes.bump();
   }
 
@@ -202,6 +227,24 @@ class Repo {
     return Item.fromJson(row);
   }
 
+  static Future<void> updateItem(
+    String id, {
+    required String name,
+    String? sku,
+    String unit = 'ea',
+    String? description,
+    int? reorderPoint,
+  }) => _update('item', id, {
+    'name': name.trim(),
+    'sku': _nullIfBlank(sku),
+    'unit': unit.trim().isEmpty ? 'ea' : unit.trim(),
+    'description': _nullIfBlank(description),
+    'reorder_point': reorderPoint,
+  });
+
+  /// Blocked by the database while any stock of it remains; history keeps the name.
+  static Future<void> deleteItem(String id) => _delete('item', id);
+
   static Future<void> setItemPhoto(String itemId, Uint8List bytes, String ext, String? mime) async {
     final path = '$_org/items/$itemId-${DateTime.now().millisecondsSinceEpoch}.$ext';
     await supa.storage
@@ -253,7 +296,9 @@ class Repo {
 String friendlyError(Object e) {
   if (e is PostgrestException) {
     if (e.code == '23505') return 'That already exists (duplicate SKU or name).';
-    if (e.code == '23503') return 'That is still in use — empty it or move its contents first.';
+    if (e.code == '23503') {
+      return 'Can\'t delete: stock is still stored there (or in something inside it). Move or remove the stock first.';
+    }
     if (e.code == '42501') return 'You don\'t have permission to do that.';
     return e.message;
   }

@@ -9,6 +9,7 @@ import 'screens/home_screen.dart';
 import 'screens/item_screen.dart';
 import 'screens/place_screens.dart';
 import 'screens/scan_and_team.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -78,13 +79,12 @@ class MadManagerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF1F6F5C);
     return MaterialApp.router(
       title: 'MadManager',
       debugShowCheckedModeBanner: false,
       routerConfig: router,
-      theme: ThemeData(colorSchemeSeed: seed, useMaterial3: true),
-      darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark, useMaterial3: true),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
     );
   }
 }

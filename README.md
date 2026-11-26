@@ -45,6 +45,14 @@ text even after the item or spot is deleted.
 
 The last Admin can't be removed or demoted.
 
+**Editing:** every row (sites, areas, spots, items, team members) has a ⋮ menu with only the actions
+the signed-in role allows; Viewers get no menu. The same menu sits in the app bar of each detail page.
+History rows have no menu (append-only). Deleting something that still holds stock is refused with a clear message.
+
+**Look:** `lib/theme.dart` is a high-contrast "warehouse" theme: navy chrome, safety-yellow primary actions,
+white cards on grey, large bold type and tap targets, colour-coded history (green add, red remove, blue move,
+amber count), plus a matching dark mode.
+
 **Creating businesses is vendor-only.** Platform admins (rows in `platform_admin`) create businesses and name each one's first Admin
 (app: setup screen, or menu → New business). Add a vendor account as the DB owner:
 
@@ -87,7 +95,8 @@ flutter run -d chrome --web-port 8080 \
 - Schema change: add a new file in `supabase/migrations/` → `supabase migration up`.
 
 **End-to-end UI test** (drives the real app on the Linux desktop target against the local stack).
-It uses one fixed account (`e2e@madmanager.test`) and deletes its business before and after each run, so it leaves no data behind:
+It uses two fixed accounts (`e2e@` admin, `e2e-staff@` for Viewer/User checks) and deletes its business before and after each run,
+so it leaves no data behind. Add `--dart-define=SHOTS_DIR=$PWD/screenshots` to save phone-size screenshots of the key screens:
 
 ```bash
 flutter test integration_test -d linux --dart-define=SUPABASE_KEY=sb_publishable_...

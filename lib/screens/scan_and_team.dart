@@ -5,6 +5,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../data/models.dart';
 import '../data/repo.dart';
 import '../data/session.dart';
+import '../theme.dart';
+import '../widgets/actions.dart';
 import '../widgets/common.dart';
 
 final _locLink = RegExp(r'/l/([AP][0-9]+)\b');
@@ -84,10 +86,6 @@ class _TeamScreenState extends State<TeamScreen> {
   /// Admins may assign any role; managers only User/Viewer.
   List<String> get assignable => me.isAdmin ? ['user', 'viewer', 'manager', 'admin'] : ['user', 'viewer'];
 
-  /// Managers may remove users/viewers; admins anyone (the server protects the last admin).
-  bool canRemove(Member m) =>
-      m.userId != session.user?.id && (me.isAdmin || (me.canManage && (m.role == 'user' || m.role == 'viewer')));
-
   Future<void> _add() async {
     final email = TextEditingController();
     var role = 'user';
@@ -141,29 +139,42 @@ class _TeamScreenState extends State<TeamScreen> {
       future: members,
       onRefresh: () async => reload(),
       builder: (context, ms) => ListView(
+        padding: const EdgeInsets.only(bottom: 110),
         children: [
+          SectionHeader('People (${ms.length})'),
           for (final m in ms)
-            ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: Text(m.email),
-              subtitle: Text(roleNames[m.role] ?? m.role),
-              trailing: canRemove(m)
-                  ? IconButton(
-                      tooltip: 'Remove',
-                      icon: const Icon(Icons.person_remove_outlined),
-                      onPressed: () async {
-                        try {
-                          await Repo.removeMember(m.userId);
-                          reload();
-                        } catch (e) {
-                          if (context.mounted) showError(context, e);
-                        }
-                      },
-                    )
-                  : null,
+            RowCard(
+              icon: m.role == 'admin' ? Icons.admin_panel_settings : Icons.person_outline,
+              title: m.email,
+              subtitle: m.userId == session.user?.id ? 'You' : null,
+              trailing: _RoleBadge(m.role),
+              actions: memberActions(context, m, onChanged: reload),
             ),
         ],
       ),
     ),
   );
+}
+
+class _RoleBadge extends StatelessWidget {
+  const _RoleBadge(this.role);
+  final String role;
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final (bg, fg) = switch (role) {
+      'admin' => (MM.ink, Colors.white),
+      'manager' => (s.primary, s.onPrimary),
+      'user' => (MM.safety, MM.ink),
+      _ => (s.outlineVariant, s.onSurface),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+      child: Text(
+        roleNames[role] ?? role,
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: fg),
+      ),
+    );
+  }
 }
