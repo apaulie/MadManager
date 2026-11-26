@@ -7,6 +7,7 @@ import 'data/session.dart';
 import 'screens/auth_screens.dart';
 import 'screens/home_screen.dart';
 import 'screens/item_screen.dart';
+import 'screens/org_screens.dart';
 import 'screens/place_screens.dart';
 import 'screens/scan_and_team.dart';
 import 'theme.dart';
@@ -59,6 +60,12 @@ final router = GoRouter(
     GoRoute(path: '/setup', builder: (_, _) => const SetupScreen()),
     GoRoute(path: '/scan', builder: (_, _) => const ScanScreen()),
     GoRoute(path: '/team', builder: (_, _) => const TeamScreen()),
+    GoRoute(path: '/contacts', builder: (_, _) => const ContactsScreen()),
+    GoRoute(path: '/orgs', builder: (_, _) => const ManageOrgsScreen()),
+    GoRoute(
+      path: '/org/:id',
+      builder: (_, s) => OrgInfoScreen(orgId: s.pathParameters['id']!),
+    ),
     GoRoute(
       path: '/site/:id',
       builder: (_, s) => SiteScreen(siteId: s.pathParameters['id']!),

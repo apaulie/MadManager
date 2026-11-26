@@ -2,7 +2,7 @@
 -- Run: supabase test db   (everything happens in one transaction that is rolled back)
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(65);
+select plan(73);
 
 insert into auth.users (id, email, aud, role) values
   ('00000000-0000-0000-0000-00000000000a', 'vendor@madmanager.test', 'authenticated', 'authenticated'),
@@ -127,6 +127,25 @@ select throws_ok($$ select public.add_member(pg_temp.v('org_a'), 'alice@alpha.te
 select throws_ok($$ select public.delete_org(pg_temp.v('org_a')) $$, '42501', null, 'manager cannot delete the business');
 select throws_ok($$ select public.create_org('Mia Co') $$, '42501', null, 'manager cannot create a business');
 select throws_ok($$ delete from public.spot where id = pg_temp.v('spot3') $$, '23503', null, 'a spot holding stock cannot be deleted');
+
+-------------------------------------------------------------------- Organization info + contacts
+select throws_ok($$ update public.org set phone = '555-0100' where id = pg_temp.v('org_a') $$,
+                 '42501', 'only admins can change the business information', 'manager cannot change business info');
+update public.site set contact_name = 'Wally Warehouse', contact_phone = '555-0199' where id = pg_temp.v('site_a');
+select pg_temp.alice();
+select lives_ok($$ update public.org set phone = '555-0100', contact_name = 'Alice A', contact_phone = '555-0101'
+                    where id = pg_temp.v('org_a') $$, 'admin edits business info and main contact');
+insert into public.org_private (org_id, notes) values (pg_temp.v('org_a'), 'gate code 1234');
+select is((select notes from public.org_private where org_id = pg_temp.v('org_a')), 'gate code 1234', 'admin reads admin notes');
+select pg_temp.vic();
+select is((select contact_phone from public.org where id = pg_temp.v('org_a')), '555-0101', 'viewer sees the main contact');
+select is((select contact_phone from public.site where id = pg_temp.v('site_a')), '555-0199', 'viewer sees the site manager phone');
+select is((select count(*)::int from public.org_private), 0, 'viewer cannot see admin notes');
+select pg_temp.uma();
+select throws_ok($$ insert into public.org_private (org_id, notes) values (pg_temp.v('org_a'), 'x') $$, '42501', null,
+                 'user cannot write admin notes');
+select pg_temp.mia();
+select is((select count(*)::int from public.org_private), 0, 'manager cannot see admin notes');
 
 -------------------------------------------------------------------- Readable names
 select is((select item_name from public.stock where spot_id = pg_temp.v('spot3')), 'Folding table', 'stock row carries the item name');

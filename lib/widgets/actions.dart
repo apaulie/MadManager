@@ -32,12 +32,28 @@ List<RowAction> siteActions(BuildContext context, Site site, {VoidCallback? onDe
       final v = await promptFields(
         context,
         title: 'Edit site',
-        fields: ['Name', 'Address'],
+        fields: ['Name', 'Address', 'Site manager', 'Manager phone'],
         required: {'Name'},
-        initial: {'Name': site.name, 'Address': site.address},
+        hints: {'Site manager': 'Who to call about this site'},
+        initial: {
+          'Name': site.name,
+          'Address': site.address,
+          'Site manager': site.contactName,
+          'Manager phone': site.contactPhone,
+        },
       );
       if (v == null || !context.mounted) return;
-      await _run(context, () => Repo.updateSite(site.id, name: v['Name']!, address: v['Address']), 'Site updated');
+      await _run(
+        context,
+        () => Repo.updateSite(
+          site.id,
+          name: v['Name']!,
+          address: v['Address'],
+          contactName: v['Site manager'],
+          contactPhone: v['Manager phone'],
+        ),
+        'Site updated',
+      );
     }),
     RowAction('Delete site', Icons.delete_outline, destructive: true, () async {
       if (!await confirmDelete(

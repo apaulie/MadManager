@@ -21,6 +21,24 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int tab = 0;
 
+  // Rebuild when the session changes (e.g. opening another organization).
+  // Without this the page kept showing the old business.
+  void _onSession() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    session.addListener(_onSession);
+  }
+
+  @override
+  void dispose() {
+    session.removeListener(_onSession);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (session.current == null) return const Scaffold(); // signing out: router moves on next frame
@@ -47,21 +65,24 @@ class _HomeScreenState extends State<HomeScreen> {
             tooltip: 'Menu',
             icon: const Icon(Icons.menu),
             onSelected: (v) async {
+              if (v == 'contacts') context.push('/contacts');
+              if (v == 'orginfo') context.push('/org/${m.orgId}');
+              if (v == 'orgs') context.push('/orgs');
               if (v == 'team') context.push('/team');
               if (v == 'newbiz' && context.mounted) await _newBusiness(context);
               if (v == 'labels' && context.mounted) await _editLabels(context);
               if (v == 'out') await supa.auth.signOut();
-              if (v.startsWith('org:')) {
-                session.switchTo(session.memberships.firstWhere((x) => x.orgId == v.substring(4)));
-              }
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'team', child: Text('Team')),
-              if (m.canManage) const PopupMenuItem(value: 'labels', child: Text('Storage names')),
-              if (session.isPlatformAdmin) const PopupMenuItem(value: 'newbiz', child: Text('New business (vendor)')),
-              for (final o in session.memberships.where((x) => x.orgId != m.orgId))
-                PopupMenuItem(value: 'org:${o.orgId}', child: Text('Switch to ${o.orgName}')),
-              const PopupMenuItem(value: 'out', child: Text('Sign out')),
+              _menuItem('contacts', Icons.contact_phone_outlined, 'Contacts'),
+              if (m.isAdmin) _menuItem('orginfo', Icons.business, 'Organization info'),
+              if (session.memberships.where((x) => x.isAdmin).length >= 2)
+                _menuItem('orgs', Icons.domain, 'Manage organizations'),
+              _menuItem('team', Icons.groups_outlined, 'Team'),
+              if (m.canManage) _menuItem('labels', Icons.label_outline, 'Storage names'),
+              if (session.isPlatformAdmin) _menuItem('newbiz', Icons.add_business_outlined, 'New business (vendor)'),
+              const PopupMenuDivider(),
+              _menuItem('out', Icons.logout, 'Sign out'),
             ],
           ),
         ],
@@ -93,6 +114,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
+
+PopupMenuItem<String> _menuItem(String value, IconData icon, String text) => PopupMenuItem(
+  value: value,
+  height: 54,
+  child: Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 24),
+      const SizedBox(width: 14),
+      Flexible(child: Text(text)),
+    ],
+  ),
+);
 
 /// Vendor: create another business (name + its admin).
 Future<void> _newBusiness(BuildContext context) async {
@@ -352,13 +386,14 @@ class _PlacesTabState extends State<PlacesTab> with ReloadOnChange {
     final v = await promptFields(
       context,
       title: 'New site',
-      fields: ['Name', 'Address'],
+      fields: ['Name', 'Address', 'Site manager', 'Manager phone'],
       required: {'Name'},
-      hints: {'Name': 'e.g. Main Shop, Warehouse'},
+      hints: {'Name': 'e.g. Main Shop, Warehouse', 'Site manager': 'Who to call about this site'},
     );
     if (v == null) return;
     try {
-      await Repo.createSite(v['Name']!, v['Address']);
+      await Repo.createSite(v['Name']!, v['Address'], contactName: v['Site manager'], contactPhone: v['Manager phone']);
+      if (mounted) toast(context, 'Site added');
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -373,12 +408,19 @@ class _PlacesTabState extends State<PlacesTab> with ReloadOnChange {
       builder: (context, s) => ListView(
         padding: const EdgeInsets.only(bottom: 110),
         children: [
-          SectionHeader('Sites (${s.length})'),
+          SectionHeader(
+            'Sites (${s.length})',
+            trailing: m.canManage ? AddButton(tooltip: 'Add site', onPressed: _add) : null,
+          ),
           for (final site in s)
             RowCard(
               icon: Icons.warehouse_outlined,
               title: site.name,
-              subtitle: [site.id, if (site.address != null) site.address!].join('  ·  '),
+              subtitle: [
+                site.id,
+                if (site.address != null) site.address!,
+                if (site.contactName != null) 'mgr ${site.contactName}',
+              ].join('  ·  '),
               actions: siteActions(context, site),
               onTap: () => context.push('/site/${site.id}'),
             ),
@@ -390,11 +432,6 @@ class _PlacesTabState extends State<PlacesTab> with ReloadOnChange {
                 'Add your buildings first, e.g. "Main Shop" and "Warehouse". Then add ${m.areasLabel.toLowerCase()} '
                 'inside them, and ${m.spotsLabel.toLowerCase()} inside those.',
               ),
-            ),
-          if (m.canManage)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: OutlinedButton.icon(onPressed: _add, icon: const Icon(Icons.add), label: const Text('Add site')),
             ),
         ],
       ),
@@ -439,7 +476,10 @@ class _ItemsTabState extends State<ItemsTab> with ReloadOnChange {
         description: v['Description'],
         reorderPoint: int.tryParse(v['Reorder at']!),
       );
-      if (mounted) context.push('/item/${item.id}');
+      if (mounted) {
+        toast(context, 'Item added');
+        context.push('/item/${item.id}');
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -466,16 +506,7 @@ class _ItemsTabState extends State<ItemsTab> with ReloadOnChange {
               ),
               if (session.current!.canWrite) ...[
                 const SizedBox(width: 10),
-                IconButton.filled(
-                  tooltip: 'New item',
-                  onPressed: _add,
-                  style: IconButton.styleFrom(
-                    backgroundColor: MM.safety,
-                    foregroundColor: MM.ink,
-                    minimumSize: const Size(58, 58),
-                  ),
-                  icon: const Icon(Icons.add, size: 32),
-                ),
+                AddButton(tooltip: 'New item', onPressed: _add),
               ],
             ],
           ),

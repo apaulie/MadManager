@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import '../data/repo.dart';
 import '../data/session.dart';
 import '../theme.dart';
@@ -56,7 +58,9 @@ class RowMenu extends StatelessWidget {
               children: [
                 Icon(actions[i].icon, size: 24, color: actions[i].destructive ? err : null),
                 const SizedBox(width: 14),
-                Text(actions[i].label, style: TextStyle(color: actions[i].destructive ? err : null)),
+                Flexible(
+                  child: Text(actions[i].label, style: TextStyle(color: actions[i].destructive ? err : null)),
+                ),
               ],
             ),
           ),
@@ -139,6 +143,69 @@ class RowCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// THE "create a new thing in this list" button: a yellow circle +, always in the list's header.
+/// (The floating button is reserved for the main stock action: Record / Put item here.)
+class AddButton extends StatelessWidget {
+  const AddButton({super.key, required this.tooltip, required this.onPressed, this.icon = Icons.add});
+  final String tooltip;
+  final VoidCallback onPressed;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => IconButton.filled(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      backgroundColor: MM.safety,
+      foregroundColor: MM.ink,
+      minimumSize: const Size(56, 56),
+      elevation: 2,
+      shadowColor: Colors.black54,
+    ),
+    icon: Icon(icon, size: 30),
+  );
+}
+
+/// A contact detail. Phones open the dialer, emails the mail app, websites the browser.
+class ContactLine extends StatelessWidget {
+  const ContactLine({super.key, required this.icon, required this.label, required this.value, this.kind});
+  final IconData icon;
+  final String label;
+  final String value;
+
+  /// 'tel', 'mailto' or 'web' to make it tappable.
+  final String? kind;
+
+  Uri? get _uri => switch (kind) {
+    'tel' => Uri(scheme: 'tel', path: value.replaceAll(RegExp(r'[^0-9+]'), '')),
+    'mailto' => Uri(scheme: 'mailto', path: value),
+    'web' => Uri.tryParse(value.startsWith('http') ? value : 'https://$value'),
+    _ => null,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final uri = _uri;
+    return ListTile(
+      leading: Icon(icon, size: 28),
+      title: Text(value),
+      subtitle: Text(label),
+      trailing: uri == null
+          ? null
+          : Icon(
+              kind == 'tel' ? Icons.call : (kind == 'mailto' ? Icons.mail_outline : Icons.open_in_new),
+              color: s.primary,
+            ),
+      onTap: uri == null
+          ? null
+          : () async {
+              if (!await launchUrl(uri) && context.mounted) toast(context, 'Could not open $value');
+            },
     );
   }
 }

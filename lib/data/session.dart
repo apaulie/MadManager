@@ -48,10 +48,7 @@ class Session extends ChangeNotifier {
       return;
     }
     try {
-      final rows = await supa
-          .from('member')
-          .select('role, org(id, name, area_label, areas_label, spot_label, spots_label)')
-          .eq('user_id', u.id);
+      final rows = await supa.from('member').select('role, org(*)').eq('user_id', u.id);
       memberships = rows.map(Membership.fromJson).toList()..sort((a, b) => a.orgName.compareTo(b.orgName));
       isPlatformAdmin = (await supa.rpc('is_platform_admin')) == true;
       final keep = memberships.where((m) => m.orgId == current?.orgId);

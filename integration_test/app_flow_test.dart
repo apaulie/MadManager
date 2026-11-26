@@ -156,8 +156,20 @@ Future<void> back(WidgetTester t) async {
   await t.pump(const Duration(milliseconds: 600));
 }
 
+Future<void> tapTooltip(WidgetTester t, String tooltip) async {
+  await pumpUntil(t, find.byTooltip(tooltip));
+  await t.tap(find.byTooltip(tooltip).last);
+  await t.pump(const Duration(milliseconds: 500));
+}
+
+/// Open the ☰ menu and pick [entry].
+Future<void> menu(WidgetTester t, String entry) async {
+  await tapTooltip(t, 'Menu');
+  await tapText(t, entry);
+}
+
 Future<void> addLocation(WidgetTester t, String button, String name, String code) async {
-  await tapText(t, button);
+  await tapTooltip(t, button);
   await fill(t, 'Name *', name);
   await fill(t, 'Label code', code);
   await tapText(t, 'Save');
@@ -203,7 +215,7 @@ void main() {
 
     // ---- places: Warehouse → Aisle B → Shelf 3 + Shelf 4
     await tapText(t, 'Places');
-    await tapText(t, 'Add site');
+    await tapTooltip(t, 'Add site');
     await fill(t, 'Name *', 'Warehouse');
     await tapText(t, 'Save');
     await check(t, find.text('Warehouse'), '#1 new site appears in Places without manual refresh');
@@ -211,7 +223,7 @@ void main() {
     await addLocation(t, 'Add area', 'Aisle B', 'B');
     await check(t, find.text('B · Aisle B'), 'new area appears on the site page');
     await tapText(t, 'B · Aisle B');
-    await check(t, find.text('Add spot'), '#3 area page offers "Add spot"');
+    await check(t, find.byTooltip('Add spot'), '#3 area page offers the + Add spot button');
     checkAbsent(find.text('Put item here'), '#3 area page does NOT offer "Put item here"');
     await addLocation(t, 'Add spot', 'Shelf 3', 'B-03');
     await addLocation(t, 'Add spot', 'Shelf 4', 'B-04');
@@ -321,6 +333,8 @@ void main() {
     await t.pump(const Duration(milliseconds: 500));
     await tapText(t, 'Edit site');
     await fill(t, 'Name *', 'Warehouse 2');
+    await fill(t, 'Site manager', 'Wally Warehouse');
+    await fill(t, 'Manager phone', '555-0199');
     await tapText(t, 'Save');
     await check(t, find.text('Warehouse 2'), 'edit site renames it');
     await tapText(t, 'Find');
@@ -356,11 +370,39 @@ void main() {
     await tapButton(t, 'Delete');
     await t.pump(const Duration(seconds: 1));
     checkAbsent(find.text('Temp item'), 'delete item removes it');
+    await tapText(t, 'Places');
+    await pumpUntil(t, find.byTooltip('Add site'));
+    await snap(t, '10-places-circle-add');
+
+    // ---- organization info (admin) → shared with everyone via Contacts
+    await tapText(t, 'Find');
+    await menu(t, 'Organization info');
+    await fill(t, 'Phone', '555-0100');
+    await fill(t, 'Contact name', 'Pat Lead');
+    await fill(t, 'Contact title', 'Operations manager');
+    await fill(t, 'Contact phone', '555-0101');
+    await t.scrollUntilVisible(find.text('Notes'), 300, scrollable: find.byType(Scrollable).last);
+    await fill(t, 'Notes', 'Gate code 1234 (admin note)');
+    await snap(t, '11-org-info-form');
+    await tapButton(t, 'Save');
+    await check(t, find.text('Organization info saved'), 'admin saves organization info');
+    await pumpUntil(t, find.text('Find'));
 
     // ---- role checks: Viewer sees no ⋮ menus and no add/record buttons
     await Repo.addMember(staffEmail, 'viewer');
     await signInAs(t, staffEmail);
     await check(t, find.textContaining('Viewer ·'), 'viewer signed in');
+    await tapTooltip(t, 'Menu');
+    checkAbsent(find.text('Organization info'), 'viewer: no Organization info in the menu');
+    checkAbsent(find.text('Manage organizations'), 'viewer: no Manage organizations');
+    await tapText(t, 'Contacts');
+    await check(t, find.text('Pat Lead'), 'viewer sees the main contact');
+    await check(t, find.text('555-0101'), 'viewer sees the main contact phone');
+    await check(t, find.text('Wally Warehouse'), 'viewer sees the site manager');
+    await check(t, find.text('555-0199'), 'viewer sees the site manager phone');
+    checkAbsent(find.textContaining('Gate code'), 'viewer does not see admin notes');
+    await snap(t, '12-contacts-viewer');
+    await back(t);
     await pumpUntil(t, find.text('Folding table XL'));
     checkAbsent(find.byTooltip('Options'), 'viewer: no ⋮ menus on Find');
     checkAbsent(find.text('Record'), 'viewer: no Record button');
@@ -368,7 +410,7 @@ void main() {
     await tapText(t, 'Places');
     await pumpUntil(t, find.text('Warehouse 2'));
     checkAbsent(find.byTooltip('Options'), 'viewer: no ⋮ menus on Places');
-    checkAbsent(find.text('Add site'), 'viewer: no Add site');
+    checkAbsent(find.byTooltip('Add site'), 'viewer: no + Add site');
     await tapText(t, 'Items');
     await pumpUntil(t, find.text('Folding table XL'));
     checkAbsent(find.byTooltip('Options'), 'viewer: no ⋮ menus on Items');
@@ -392,9 +434,24 @@ void main() {
     await tapText(t, 'Places');
     await pumpUntil(t, find.text('Warehouse 2'));
     checkAbsent(find.byTooltip('Options'), 'user: no ⋮ menus on sites');
-    checkAbsent(find.text('Add site'), 'user: no Add site');
+    checkAbsent(find.byTooltip('Add site'), 'user: no + Add site');
 
+    // ---- Manage organizations: only for admins of 2+ businesses; Open really switches
     await signInAs(t, testEmail);
+    await tapTooltip(t, 'Menu');
+    checkAbsent(find.text('Manage organizations'), 'admin of one business: no Manage organizations');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump(const Duration(milliseconds: 400));
+    await Repo.createOrg('E2E second (auto-deleted)');
+    await t.pump(const Duration(seconds: 1));
+    await menu(t, 'Manage organizations');
+    await check(t, find.text('E2E second (auto-deleted)'), 'manage page lists the second business');
+    await snap(t, '13-manage-orgs');
+    await t.tap(optionsOf('E2E second (auto-deleted)'));
+    await t.pump(const Duration(milliseconds: 500));
+    await tapText(t, 'Open');
+    await check(t, find.textContaining('Admin ·'), 'back on home after Open');
+    await check(t, find.text('E2E second (auto-deleted)'), 'Open switches the app to that business');
 
     debugPrint('PROBLEMS: $problems');
     expect(problems, isEmpty);

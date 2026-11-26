@@ -8,13 +8,17 @@ class Membership {
       areaLabel = r['org']['area_label'] ?? 'Area',
       areasLabel = r['org']['areas_label'] ?? 'Areas',
       spotLabel = r['org']['spot_label'] ?? 'Spot',
-      spotsLabel = r['org']['spots_label'] ?? 'Spots';
+      spotsLabel = r['org']['spots_label'] ?? 'Spots',
+      info = OrgInfo.fromJson(r['org']);
   final String orgId; // e.g. B1
   final String orgName;
   final String role;
 
   /// What this business calls its storage levels, e.g. Aisle/Aisles and Shelf/Shelves.
   final String areaLabel, areasLabel, spotLabel, spotsLabel;
+
+  /// Address, phone, main contact… (visible to every member, editable by admins).
+  final OrgInfo info;
 
   /// admin: everything · manager: no business create/delete, no manager/admin changes
   /// user: stock work + items, no structure · viewer: read only
@@ -26,11 +30,64 @@ class Membership {
 
 const roleNames = {'admin': 'Admin', 'manager': 'Manager', 'user': 'User', 'viewer': 'Viewer'};
 
+/// Business details shared with everyone in the business.
+class OrgInfo {
+  OrgInfo.fromJson(Json j)
+    : id = j['id'],
+      name = j['name'],
+      address = j['address'],
+      phone = j['phone'],
+      email = j['email'],
+      website = j['website'],
+      contactName = j['contact_name'],
+      contactTitle = j['contact_title'],
+      contactPhone = j['contact_phone'],
+      contactEmail = j['contact_email'];
+  final String id;
+  final String name;
+  final String? address, phone, email, website;
+  final String? contactName, contactTitle, contactPhone, contactEmail;
+
+  /// Field label → column, in display order (used by the edit form).
+  static const fields = {
+    'Business name': 'name',
+    'Address': 'address',
+    'Phone': 'phone',
+    'Email': 'email',
+    'Website': 'website',
+    'Contact name': 'contact_name',
+    'Contact title': 'contact_title',
+    'Contact phone': 'contact_phone',
+    'Contact email': 'contact_email',
+  };
+
+  String? value(String column) => switch (column) {
+    'name' => name,
+    'address' => address,
+    'phone' => phone,
+    'email' => email,
+    'website' => website,
+    'contact_name' => contactName,
+    'contact_title' => contactTitle,
+    'contact_phone' => contactPhone,
+    'contact_email' => contactEmail,
+    _ => null,
+  };
+}
+
 class Site {
-  Site.fromJson(Json j) : id = j['id'], name = j['name'], address = j['address'];
+  Site.fromJson(Json j)
+    : id = j['id'],
+      name = j['name'],
+      address = j['address'],
+      contactName = j['contact_name'],
+      contactPhone = j['contact_phone'];
   final String id;
   final String name;
   final String? address;
+
+  /// Site manager / who to call about this site.
+  final String? contactName, contactPhone;
 }
 
 class Loc {

@@ -132,16 +132,16 @@ class _TeamScreenState extends State<TeamScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Team')),
-    floatingActionButton: me.canManage
-        ? FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.person_add), label: const Text('Add'))
-        : null,
     body: Loader<List<Member>>(
       future: members,
       onRefresh: () async => reload(),
       builder: (context, ms) => ListView(
         padding: const EdgeInsets.only(bottom: 110),
         children: [
-          SectionHeader('People (${ms.length})'),
+          SectionHeader(
+            'People (${ms.length})',
+            trailing: me.canManage ? AddButton(tooltip: 'Add person', icon: Icons.person_add, onPressed: _add) : null,
+          ),
           for (final m in ms)
             RowCard(
               icon: m.role == 'admin' ? Icons.admin_panel_settings : Icons.person_outline,

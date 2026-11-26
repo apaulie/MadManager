@@ -49,6 +49,15 @@ The last Admin can't be removed or demoted.
 the signed-in role allows; Viewers get no menu. The same menu sits in the app bar of each detail page.
 History rows have no menu (append-only). Deleting something that still holds stock is refused with a clear message.
 
+**Organization info & contacts:** admins edit the business's address, phone, email, website and main
+contact (☰ → Organization info) plus private admin notes. Everyone sees the shared parts on ☰ → Contacts,
+together with each site's manager and phone (set per site), with tap-to-call/email. Admin notes live in
+`org_private` and are invisible to managers, users and viewers. Admins of 2+ businesses get
+☰ → Manage organizations (open, edit info, delete with type-the-name confirmation).
+
+**Button rule:** the yellow floating button is only for the main stock action (Record / Put item here).
+Creating something in a list is always the yellow circle **+** in that list's header.
+
 **Look:** `lib/theme.dart` is a high-contrast "warehouse" theme: navy chrome, safety-yellow primary actions,
 white cards on grey, large bold type and tap targets, colour-coded history (green add, red remove, blue move,
 amber count), plus a matching dark mode.
@@ -72,7 +81,7 @@ Locally, `demo@madmanager.test` (you) and `e2e@madmanager.test` (the UI test) ar
 - Supabase grants EXECUTE on new functions to `authenticated` by default. The migration revokes that and grants back only
   the client RPCs and permission helpers; `purge_org` and trigger functions are DB-owner only.
 - Admins (or the vendor) delete a whole business with `delete_org()`.
-- `supabase/tests/rls_test.sql` contains 65 pgTAP tests: every role's allowed and refused actions, plus cross-tenant attack cases. Run them after **every** schema change.
+- `supabase/tests/rls_test.sql` contains 73 pgTAP tests: every role's allowed and refused actions, plus cross-tenant attack cases. Run them after **every** schema change.
 
 ## Run it locally
 
@@ -83,7 +92,7 @@ cd ~/Projects/AppDev/MadManager
 supabase start          # ports 553xx (shifted so it can run beside CanWeTalk's 543xx stack)
 supabase status         # copy the "Publishable key"
 supabase migration up   # apply new migrations, KEEPING your data (db reset wipes it)
-supabase test db        # 65 RLS/role/integrity tests should PASS (runs in a rolled-back transaction)
+supabase test db        # 73 RLS/role/integrity tests should PASS (runs in a rolled-back transaction)
 
 flutter run -d chrome --web-port 8080 \
   --dart-define=SUPABASE_URL=http://127.0.0.1:55321 \

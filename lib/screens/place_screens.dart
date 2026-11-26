@@ -32,6 +32,7 @@ Future<bool> _addLocation(BuildContext context, {required String siteId, Loc? pa
   if (v == null) return false;
   try {
     await Repo.createLocation(siteId: siteId, parentId: parent?.id, name: v['Name']!, code: v['Label code']);
+    if (context.mounted) toast(context, '$what added');
     return true;
   } catch (e) {
     if (context.mounted) showError(context, e);
@@ -83,26 +84,52 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
               if (site != null) RowMenu(siteActions(context, site, onDeleted: popAfterDelete(context))),
             ],
           ),
-          floatingActionButton: !m.canManage
-              ? null
-              : FloatingActionButton.extended(
-                  onPressed: () => _addLocation(context, siteId: widget.siteId),
-                  icon: const Icon(Icons.add),
-                  label: Text('Add ${m.areaLabel.toLowerCase()}'),
-                ),
           body: Loader<(Site?, List<Loc>)>(
             future: data,
             onRefresh: () async => reload(),
-            isEmpty: (d) => d.$2.isEmpty,
-            empty: EmptyState(
-              Icons.grid_view,
-              'Add ${m.areasLabel.toLowerCase()} first. Then open each one and add its ${m.spotsLabel.toLowerCase()}. '
-              'Stock always goes in a ${m.spotLabel.toLowerCase()}.',
-            ),
             builder: (context, d) => ListView(
               padding: const EdgeInsets.only(bottom: 110),
               children: [
-                SectionHeader('${m.areasLabel} (${d.$2.length})', trailing: site == null ? null : _IdChip(site.id)),
+                if (d.$1 != null) ...[
+                  _PathBanner(
+                    path: [d.$1!.name, if (d.$1!.address != null) d.$1!.address!].join('  ·  '),
+                    id: d.$1!.id,
+                  ),
+                  if (d.$1!.contactName != null || d.$1!.contactPhone != null)
+                    Card(
+                      child: Column(
+                        children: [
+                          if (d.$1!.contactName != null)
+                            ContactLine(icon: Icons.person, label: 'Site manager', value: d.$1!.contactName!),
+                          if (d.$1!.contactPhone != null)
+                            ContactLine(
+                              icon: Icons.phone,
+                              label: 'Site phone',
+                              value: d.$1!.contactPhone!,
+                              kind: 'tel',
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+                SectionHeader(
+                  '${m.areasLabel} (${d.$2.length})',
+                  trailing: m.canManage
+                      ? AddButton(
+                          tooltip: 'Add ${m.areaLabel.toLowerCase()}',
+                          onPressed: () => _addLocation(context, siteId: widget.siteId),
+                        )
+                      : null,
+                ),
+                if (d.$2.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: EmptyState(
+                      Icons.grid_view,
+                      'No ${m.areasLabel.toLowerCase()} yet. Add them, then open each one and add its '
+                      '${m.spotsLabel.toLowerCase()}. Stock always goes in a ${m.spotLabel.toLowerCase()}.',
+                    ),
+                  ),
                 for (final l in d.$2)
                   RowCard(
                     icon: Icons.grid_view,
@@ -189,14 +216,9 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
               if (loc != null) RowMenu(locationActions(context, loc, onDeleted: popAfterDelete(context))),
             ],
           ),
-          floatingActionButton: loc == null || (loc.isArea ? !m.canManage : !m.canWrite)
+          // floating button = the main stock action only; "add a spot" lives in the list header
+          floatingActionButton: loc == null || loc.isArea || !m.canWrite
               ? null
-              : loc.isArea
-              ? FloatingActionButton.extended(
-                  onPressed: () => _addLocation(context, siteId: loc.siteId, parent: loc),
-                  icon: const Icon(Icons.add),
-                  label: Text('Add ${m.spotLabel.toLowerCase()}'),
-                )
               : FloatingActionButton.extended(
                   onPressed: () => showMovementSheet(context, location: loc),
                   icon: const Icon(Icons.add),
@@ -215,7 +237,15 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
                 children: [
                   _PathBanner(path: l.fullPath, id: l.id),
                   if (l.isArea) ...[
-                    SectionHeader('${m.spotsLabel} in ${l.name} (${d.children.length})'),
+                    SectionHeader(
+                      '${m.spotsLabel} in ${l.name} (${d.children.length})',
+                      trailing: m.canManage
+                          ? AddButton(
+                              tooltip: 'Add ${m.spotLabel.toLowerCase()}',
+                              onPressed: () => _addLocation(context, siteId: l.siteId, parent: l),
+                            )
+                          : null,
+                    ),
                     if (d.children.isEmpty)
                       Padding(
                         padding: const EdgeInsets.all(24),

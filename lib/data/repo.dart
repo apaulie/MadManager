@@ -86,10 +86,16 @@ class Repo {
     return rows.map(Site.fromJson).toList();
   }
 
-  static Future<Site> createSite(String name, String? address) async {
+  static Future<Site> createSite(String name, String? address, {String? contactName, String? contactPhone}) async {
     final row = await supa
         .from('site')
-        .insert({'org_id': _org, 'name': name.trim(), 'address': _nullIfBlank(address)})
+        .insert({
+          'org_id': _org,
+          'name': name.trim(),
+          'address': _nullIfBlank(address),
+          'contact_name': _nullIfBlank(contactName),
+          'contact_phone': _nullIfBlank(contactPhone),
+        })
         .select()
         .single();
     changes.bump();
@@ -148,8 +154,52 @@ class Repo {
 
   static Future<void> deleteLocation(String id) => _delete(_locTable(id), id);
 
-  static Future<void> updateSite(String id, {required String name, String? address}) =>
-      _update('site', id, {'name': name.trim(), 'address': _nullIfBlank(address)});
+  static Future<void> updateSite(
+    String id, {
+    required String name,
+    String? address,
+    String? contactName,
+    String? contactPhone,
+  }) => _update('site', id, {
+    'name': name.trim(),
+    'address': _nullIfBlank(address),
+    'contact_name': _nullIfBlank(contactName),
+    'contact_phone': _nullIfBlank(contactPhone),
+  });
+
+  /// Sites of any business the user belongs to (for the Contacts page of [orgId]).
+  static Future<List<Site>> sitesOf(String orgId) async {
+    final rows = await supa.from('site').select().eq('org_id', orgId).order('name');
+    return rows.map(Site.fromJson).toList();
+  }
+
+  // ---------------------------------------------------------------- organization info (admins edit)
+  /// [values] maps column → text (blank clears it). Name can't be blank.
+  static Future<void> updateOrgInfo(String orgId, Map<String, String> values) async {
+    await _update('org', orgId, {
+      for (final e in values.entries) e.key: e.key == 'name' ? e.value.trim() : _nullIfBlank(e.value),
+    });
+    await session.reload();
+  }
+
+  /// Admin-only notes (null for everyone else: the database hides the row).
+  static Future<String?> orgNotes(String orgId) async {
+    final row = await supa.from('org_private').select('notes').eq('org_id', orgId).maybeSingle();
+    return row?['notes'] as String?;
+  }
+
+  static Future<void> saveOrgNotes(String orgId, String notes) async {
+    await supa.from('org_private').upsert({
+      'org_id': orgId,
+      'notes': _nullIfBlank(notes),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  static Future<void> deleteOrg(String orgId) async {
+    await supa.rpc('delete_org', params: {'p_org': orgId});
+    await session.reload();
+  }
 
   static Future<void> deleteSite(String id) => _delete('site', id);
 
