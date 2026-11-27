@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
@@ -14,6 +16,9 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The web QR scanner normally downloads its decoder from unpkg.com, which our
+  // Content-Security-Policy blocks. Serve the same pinned version from our own origin.
+  if (kIsWeb) MobileScannerPlatform.instance.setBarcodeLibraryScriptUrl('vendor/zxing-library-0.23.0.min.js');
   if (Config.supabaseKey.isEmpty) {
     runApp(
       const MaterialApp(
