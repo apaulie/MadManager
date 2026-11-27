@@ -183,7 +183,7 @@ class ContactLine extends StatelessWidget {
   Uri? get _uri => switch (kind) {
     'tel' => Uri(scheme: 'tel', path: value.replaceAll(RegExp(r'[^0-9+]'), '')),
     'mailto' => Uri(scheme: 'mailto', path: value),
-    'web' => Uri.tryParse(value.startsWith('http') ? value : 'https://$value'),
+    'web' => _webUri(value),
     _ => null,
   };
 
@@ -208,6 +208,12 @@ class ContactLine extends StatelessWidget {
             },
     );
   }
+}
+
+/// Only real web links: http(s) with a host. Anything else (javascript:, file:, custom schemes) is not tappable.
+Uri? _webUri(String v) {
+  final u = Uri.tryParse(v.contains('://') ? v : 'https://$v');
+  return u != null && (u.scheme == 'https' || u.scheme == 'http') && u.host.isNotEmpty ? u : null;
 }
 
 /// Big, readable quantity pill. Red when [low].

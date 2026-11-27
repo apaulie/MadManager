@@ -23,8 +23,13 @@ class _SignInScreenState extends State<SignInScreen> {
   bool busy = false;
 
   Future<void> _go() async {
-    if (email.text.trim().isEmpty || password.text.length < 6) {
-      return toast(context, 'Enter your email and a password of 6+ characters');
+    if (email.text.trim().isEmpty || password.text.isEmpty) return toast(context, 'Enter your email and password');
+    // same rule as the server (config.toml: 10+ chars, letters and digits); only checked for new accounts
+    if (signUp &&
+        (password.text.length < 10 ||
+            !password.text.contains(RegExp(r'[A-Za-z]')) ||
+            !password.text.contains(RegExp(r'[0-9]')))) {
+      return toast(context, 'Use a password of 10+ characters with letters and numbers');
     }
     setState(() => busy = true);
     try {

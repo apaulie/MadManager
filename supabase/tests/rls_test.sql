@@ -2,7 +2,7 @@
 -- Run: supabase test db   (everything happens in one transaction that is rolled back)
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(73);
+select plan(77);
 
 insert into auth.users (id, email, aud, role) values
   ('00000000-0000-0000-0000-00000000000a', 'vendor@madmanager.test', 'authenticated', 'authenticated'),
@@ -147,6 +147,12 @@ select throws_ok($$ insert into public.org_private (org_id, notes) values (pg_te
 select pg_temp.mia();
 select is((select count(*)::int from public.org_private), 0, 'manager cannot see admin notes');
 
+-------------------------------------------------------------------- Hardening: size limits
+select throws_ok($$ select public.record_movement(pg_temp.v('org_a'), pg_temp.v('item'), 'receive', 1, null, pg_temp.v('spot4'), repeat('x', 501)) $$,
+                 '23514', null, 'oversized movement note is rejected');
+select throws_ok($$ update public.item set description = repeat('x', 2001) where id = pg_temp.v('item') $$,
+                 '23514', null, 'oversized item description is rejected');
+
 -------------------------------------------------------------------- Readable names
 select is((select item_name from public.stock where spot_id = pg_temp.v('spot3')), 'Folding table', 'stock row carries the item name');
 select is((select spot_path from public.stock where spot_id = pg_temp.v('spot3')), 'Warehouse › Aisle B › Shelf 3', 'stock row carries the spot path');
@@ -193,5 +199,9 @@ select is((select count(*)::int from public.spot where org_id = pg_temp.v('org_a
         + (select count(*)::int from public.member where org_id = pg_temp.v('org_a'))
         + (select count(*)::int from public.org where id = pg_temp.v('org_a')), 0, 'nothing of the business is left behind');
 
+-- storage settings are only readable by the DB owner
+select is((select file_size_limit from storage.buckets where id = 'photos'), 5242880::bigint, 'photo uploads capped at 5 MB');
+select is((select allowed_mime_types from storage.buckets where id = 'photos'), array['image/jpeg','image/png','image/webp'],
+          'photo uploads limited to JPEG/PNG/WebP');
 select * from finish();
 rollback;

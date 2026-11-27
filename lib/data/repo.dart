@@ -75,7 +75,11 @@ class Repo {
   static Future<List<MovementRow>> movements({String? itemId, String? locationId, int limit = 100}) async {
     var f = supa.from('movement_view').select().eq('org_id', _org);
     if (itemId != null) f = f.eq('item_id', itemId);
-    if (locationId != null) f = f.or('from_location_id.eq.$locationId,to_location_id.eq.$locationId');
+    if (locationId != null) {
+      // the id comes from the URL: only allow real spot/area ids into the filter string
+      if (!_locId.hasMatch(locationId)) return [];
+      f = f.or('from_location_id.eq.$locationId,to_location_id.eq.$locationId');
+    }
     final rows = await f.order('created_at', ascending: false).limit(limit);
     return rows.map(MovementRow.fromJson).toList();
   }
@@ -296,11 +300,20 @@ class Repo {
   /// Blocked by the database while any stock of it remains; history keeps the name.
   static Future<void> deleteItem(String id) => _delete('item', id);
 
+  static final _locId = RegExp(r'^[AP][0-9]+$');
+
+  /// Only these image types are accepted (the storage bucket enforces the same list).
+  static const photoTypes = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'};
+
   static Future<void> setItemPhoto(String itemId, Uint8List bytes, String ext, String? mime) async {
+    final type = photoTypes[ext.toLowerCase()];
+    if (type == null) throw const StorageException('Unsupported photo type', statusCode: '415');
+    if (bytes.length > 5 * 1024 * 1024) throw const StorageException('Photo too large', statusCode: '413');
+    ext = ext.toLowerCase() == 'jpeg' ? 'jpg' : ext.toLowerCase();
     final path = '$_org/items/$itemId-${DateTime.now().millisecondsSinceEpoch}.$ext';
     await supa.storage
         .from('photos')
-        .uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime ?? 'image/$ext', upsert: false));
+        .uploadBinary(path, bytes, fileOptions: FileOptions(contentType: type, upsert: false));
     await supa.from('item').update({'photo_path': path}).eq('id', itemId);
     changes.bump();
   }
@@ -350,10 +363,24 @@ String friendlyError(Object e) {
     if (e.code == '23503') {
       return 'Can\'t delete: stock is still stored there (or in something inside it). Move or remove the stock first.';
     }
-    if (e.code == '42501') return 'You don\'t have permission to do that.';
-    return e.message;
+    if (e.code == '23514') return 'That entry is too long or not allowed.';
+    if (e.code == '42501') {
+      // our own functions raise readable 42501s ("only admins can …"); Postgres' raw ones are not
+      final ours =
+          e.message.startsWith('only ') || e.message.startsWith('your role') || e.message.startsWith('You don');
+      return ours ? e.message : 'You don\'t have permission to do that.';
+    }
+    // P0001 = a message our database functions raise on purpose for people to read
+    if (e.code == 'P0001') return e.message;
+    // anything else could expose table/constraint names: log it, show something generic
+    debugPrint('Unexpected database error ${e.code}: ${e.message}');
+    return 'Something went wrong (code ${e.code}). Try again, or tell your manager.';
   }
   if (e is AuthException) return e.message;
-  if (e is StorageException) return e.message;
-  return '$e';
+  if (e is StorageException) {
+    debugPrint('Storage error ${e.statusCode}: ${e.message}');
+    return 'Upload failed. Photos must be JPEG, PNG or WebP and under 5 MB.';
+  }
+  debugPrint('Unexpected error: $e');
+  return 'Something went wrong. Check your connection and try again.';
 }

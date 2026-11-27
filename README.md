@@ -73,6 +73,8 @@ insert into public.platform_admin (user_id, note)
 
 Locally, `demo@madmanager.test` (you) and `e2e@madmanager.test` (the UI test) are platform admins.
 
+See **SECURITY.md** for the full security overview and audit.
+
 **Security model** (details in `supabase/migrations/20261126000000_v2_short_ids_areas_spots.sql`):
 - Every table has row-level security, so users only see businesses they belong to.
 - Composite `(org_id, id)` foreign keys stop any row in one business from pointing at another business's rows.
@@ -82,7 +84,7 @@ Locally, `demo@madmanager.test` (you) and `e2e@madmanager.test` (the UI test) ar
 - Supabase grants EXECUTE on new functions to `authenticated` by default. The migration revokes that and grants back only
   the client RPCs and permission helpers; `purge_org` and trigger functions are DB-owner only.
 - Admins (or the vendor) delete a whole business with `delete_org()`.
-- `supabase/tests/rls_test.sql` contains 73 pgTAP tests: every role's allowed and refused actions, plus cross-tenant attack cases. Run them after **every** schema change.
+- `supabase/tests/rls_test.sql` contains 77 pgTAP tests: every role's allowed and refused actions, plus cross-tenant attack cases. Run them after **every** schema change.
 
 ## Run it locally
 
@@ -93,7 +95,7 @@ cd ~/Projects/AppDev/MadManager
 supabase start          # ports 553xx (shifted so it can run beside CanWeTalk's 543xx stack)
 supabase status         # copy the "Publishable key"
 supabase migration up   # apply new migrations, KEEPING your data (db reset wipes it)
-supabase test db        # 73 RLS/role/integrity tests should PASS (runs in a rolled-back transaction)
+supabase test db        # 77 RLS/role/integrity tests should PASS (runs in a rolled-back transaction)
 
 flutter run -d chrome --web-port 8080 \
   --dart-define=SUPABASE_URL=http://127.0.0.1:55321 \
