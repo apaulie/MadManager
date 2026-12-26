@@ -6,6 +6,26 @@ moved what, when.
 
 Stack: **Flutter** (web PWA + Android) · **Supabase** (Postgres + RLS, Auth, Realtime, Storage).
 
+## At a glance
+
+- **The problem:** in a small shop or warehouse, people waste time hunting for parts across storerooms,
+  and nobody can say who moved what or when.
+- **What works today:**
+  - Sites, areas and spots (shelves, racks, bins), each spot with a printable QR label.
+  - Scan a label with a phone camera or the in-app scanner to see what's in that spot.
+  - "Find" search across every site.
+  - Add, remove, move and count stock, with an append-only history of who did what.
+  - Four roles (Admin, Manager, User, Viewer) enforced in the database, not just the UI.
+  - Several businesses on one install, kept apart by row-level security.
+  - Live updates when another device changes stock.
+- **Status:** Phase 1 of the roadmap below is built, with 77 database tests and an end-to-end UI test.
+  It runs locally. The deploy steps are written, but this repo doesn't show whether it's live.
+- **What it shows:** multi-tenant Postgres design with row-level security, permissions and audit
+  rules kept in the database, pgTAP security tests (including cross-tenant attack cases),
+  a cross-platform Flutter app (web PWA and Android), and browser security headers.
+- **Next:** low-stock alerts, CSV import and export, product barcodes, then an offline queue
+  for warehouse dead zones (see Roadmap).
+
 ## How it's organized
 
 ```
