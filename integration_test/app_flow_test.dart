@@ -26,65 +26,81 @@ const shotsDir = String.fromEnvironment('SHOTS_DIR');
 
 /// Delete every business the test admin account belongs to.
 Future<void> deleteTestOrgs() async {
-  final c = Supabase.instance.client;
-  if (c.auth.currentUser?.email != testEmail) {
-    await c.auth.signOut();
-    await c.auth.signInWithPassword(email: testEmail, password: testPassword);
+  final client = Supabase.instance.client;
+
+  if (client.auth.currentUser?.email != testEmail) {
+    await client.auth.signOut();
+    await client.auth.signInWithPassword(email: testEmail, password: testPassword);
   }
-  final rows = await c.from('member').select('org_id').eq('role', 'admin');
-  for (final r in rows) {
-    await c.rpc('delete_org', params: {'p_org': r['org_id']});
+
+  final adminRows = await client.from('member').select('org_id').eq('role', 'admin');
+  for (final row in adminRows) {
+    await client.rpc('delete_org', params: {'p_org': row['org_id']});
   }
-  debugPrint('cleanup: deleted ${rows.length} test business(es)');
+
+  debugPrint('cleanup: deleted ${adminRows.length} test business(es)');
 }
 
 /// Save a PNG of the current screen (only when SHOTS_DIR is set).
-Future<void> snap(WidgetTester t, String name) async {
-  if (shotsDir.isEmpty) return;
-  await t.pump(const Duration(milliseconds: 700));
-  final view = t.binding.renderViews.first;
+Future<void> saveScreenshot(WidgetTester tester, String name) async {
+  if (shotsDir.isEmpty) {
+    return;
+  }
+
+  await tester.pump(const Duration(milliseconds: 700));
+
+  final view = tester.binding.renderViews.first;
   final layer = view.debugLayer! as OffsetLayer;
   final image = await layer.toImage(Offset.zero & view.size);
   final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+
   File('$shotsDir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
   debugPrint('SHOT $name');
 }
 
 /// Switch the signed-in account (app follows via its auth listener).
-Future<void> signInAs(WidgetTester t, String email) async {
+Future<void> signInAs(WidgetTester tester, String email) async {
   final auth = Supabase.instance.client.auth;
+
   if (auth.currentUser?.email != email) {
     await auth.signOut();
-    await t.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
     await auth.signInWithPassword(email: email, password: testPassword);
   }
+
   await session.reload();
-  await pumpUntil(t, find.text('Find'));
-  await t.pump(const Duration(seconds: 1));
+  await pumpUntil(tester, find.text('Find'));
+  await tester.pump(const Duration(seconds: 1));
 }
 
 /// The ⋮ button inside the card whose title is [title].
-Finder optionsOf(String title) => find.descendant(
-  of: find.ancestor(of: find.text(title), matching: find.byType(Card)).first,
-  matching: find.byTooltip('Options'),
-);
+Finder optionsOf(String title) {
+  final card = find.ancestor(of: find.text(title), matching: find.byType(Card)).first;
+  return find.descendant(of: card, matching: find.byTooltip('Options'));
+}
 
-List<String> screenTexts() =>
-    find.byType(Text).evaluate().map((e) => (e.widget as Text).data ?? '').where((x) => x.isNotEmpty).toList();
+/// Every non-empty plain text on screen (for debugging a failed wait).
+List<String> screenTexts() {
+  final texts = find.byType(Text).evaluate().map((element) => (element.widget as Text).data ?? '');
+  return texts.where((text) => text.isNotEmpty).toList();
+}
 
-Future<void> pumpUntil(WidgetTester t, Finder f, {int seconds = 15}) async {
+Future<void> pumpUntil(WidgetTester tester, Finder finder, {int seconds = 15}) async {
   for (var i = 0; i < seconds * 5; i++) {
-    await t.pump(const Duration(milliseconds: 200));
-    if (f.evaluate().isNotEmpty) return;
+    await tester.pump(const Duration(milliseconds: 200));
+    if (finder.evaluate().isNotEmpty) {
+      return;
+    }
   }
+
   debugPrint('SCREEN: ${screenTexts()}');
-  throw TestFailure('timed out waiting for $f');
+  throw TestFailure('timed out waiting for $finder');
 }
 
 /// Soft check: record a problem instead of stopping, so one run reports everything.
-Future<void> check(WidgetTester t, Finder f, String what, {int seconds = 6}) async {
+Future<void> check(WidgetTester tester, Finder finder, String what, {int seconds = 6}) async {
   try {
-    await pumpUntil(t, f, seconds: seconds);
+    await pumpUntil(tester, finder, seconds: seconds);
     debugPrint('OK   $what');
   } on TestFailure {
     problems.add(what);
@@ -92,8 +108,8 @@ Future<void> check(WidgetTester t, Finder f, String what, {int seconds = 6}) asy
   }
 }
 
-void checkAbsent(Finder f, String what) {
-  if (f.evaluate().isEmpty) {
+void checkAbsent(Finder finder, String what) {
+  if (finder.evaluate().isEmpty) {
     debugPrint('OK   $what');
   } else {
     problems.add(what);
@@ -101,104 +117,136 @@ void checkAbsent(Finder f, String what) {
   }
 }
 
-Future<void> tapText(WidgetTester t, String text) async {
-  await pumpUntil(t, find.text(text));
-  if (find.text(text).last.hitTestable().evaluate().isEmpty) {
-    await t.ensureVisible(find.text(text).last);
-    await t.pump(const Duration(milliseconds: 300));
+Future<void> tapText(WidgetTester tester, String text) async {
+  await pumpUntil(tester, find.text(text));
+
+  final isOffScreen = find.text(text).last.hitTestable().evaluate().isEmpty;
+  if (isOffScreen) {
+    await tester.ensureVisible(find.text(text).last);
+    await tester.pump(const Duration(milliseconds: 300));
   }
-  await t.tap(find.text(text).last);
-  await t.pump(const Duration(milliseconds: 400));
+
+  await tester.tap(find.text(text).last);
+  await tester.pump(const Duration(milliseconds: 400));
 }
 
-Future<void> fill(WidgetTester t, String label, String value) async {
-  final f = find.ancestor(of: find.text(label), matching: find.byType(TextField));
-  await pumpUntil(t, f);
-  await t.ensureVisible(f.last);
-  await t.pump();
-  await t.enterText(f.last, value);
-  await t.pump();
+Future<void> fillField(WidgetTester tester, String label, String value) async {
+  final textField = find.ancestor(of: find.text(label), matching: find.byType(TextField));
+
+  await pumpUntil(tester, textField);
+  await tester.ensureVisible(textField.last);
+  await tester.pump();
+  await tester.enterText(textField.last, value);
+  await tester.pump();
 }
 
 /// Open a DropdownMenu by its label and pick an entry.
-Future<void> choose(WidgetTester t, String dropdownLabel, String entry, {int? index}) async {
-  final menu = find.ancestor(of: find.text(dropdownLabel), matching: find.byType(TextField));
-  await pumpUntil(t, menu);
-  final field = index == null ? menu.last : menu.at(index);
-  final before = find.text(entry).evaluate().length;
+Future<void> chooseFromDropdown(
+  WidgetTester tester,
+  String dropdownLabel,
+  String entry, {
+  int? index,
+}) async {
+  final dropdownFields = find.ancestor(
+    of: find.text(dropdownLabel),
+    matching: find.byType(TextField),
+  );
+  await pumpUntil(tester, dropdownFields);
+
+  final field = index == null ? dropdownFields.last : dropdownFields.at(index);
+  final entryCountBefore = find.text(entry).evaluate().length;
+
+  bool menuIsOpen() => find.text(entry).evaluate().length > entryCountBefore;
+
   // DropdownMenu closes when its scroll view moves, so only scroll when actually off-screen.
   if (field.hitTestable().evaluate().isEmpty) {
-    await t.ensureVisible(field);
-    await t.pump(const Duration(milliseconds: 300));
+    await tester.ensureVisible(field);
+    await tester.pump(const Duration(milliseconds: 300));
   }
+
   for (var attempt = 1; ; attempt++) {
-    await t.tap(field);
-    for (var i = 0; i < 5 && find.text(entry).evaluate().length <= before; i++) {
-      await t.pump(const Duration(milliseconds: 200));
+    await tester.tap(field);
+
+    for (var i = 0; i < 5 && !menuIsOpen(); i++) {
+      await tester.pump(const Duration(milliseconds: 200));
     }
-    if (find.text(entry).evaluate().length > before) break;
+
+    if (menuIsOpen()) {
+      break;
+    }
+
     debugPrint('NOTE $dropdownLabel menu did not open on tap $attempt; screen: ${screenTexts()}');
-    if (attempt == 3) throw TestFailure('$dropdownLabel menu never showed "$entry"');
+    if (attempt == 3) {
+      throw TestFailure('$dropdownLabel menu never showed "$entry"');
+    }
   }
-  await t.tap(find.text(entry).last);
-  await t.pump(const Duration(milliseconds: 400));
+
+  await tester.tap(find.text(entry).last);
+  await tester.pump(const Duration(milliseconds: 400));
 }
 
-Future<void> tapButton(WidgetTester t, String label) async {
-  final b = find.widgetWithText(FilledButton, label);
-  await t.ensureVisible(b.last);
-  await t.pump();
-  await t.tap(b.last);
+Future<void> tapButton(WidgetTester tester, String label) async {
+  final button = find.widgetWithText(FilledButton, label);
+
+  await tester.ensureVisible(button.last);
+  await tester.pump();
+  await tester.tap(button.last);
 }
 
-Future<void> back(WidgetTester t) async {
-  await t.pageBack();
-  await t.pump(const Duration(milliseconds: 600));
+Future<void> goBack(WidgetTester tester) async {
+  await tester.pageBack();
+  await tester.pump(const Duration(milliseconds: 600));
 }
 
-Future<void> tapTooltip(WidgetTester t, String tooltip) async {
-  await pumpUntil(t, find.byTooltip(tooltip));
-  await t.tap(find.byTooltip(tooltip).last);
-  await t.pump(const Duration(milliseconds: 500));
+Future<void> tapTooltip(WidgetTester tester, String tooltip) async {
+  await pumpUntil(tester, find.byTooltip(tooltip));
+  await tester.tap(find.byTooltip(tooltip).last);
+  await tester.pump(const Duration(milliseconds: 500));
 }
 
 /// Close an open popup menu (Escape isn't always delivered; tap the barrier if needed).
-Future<void> closeMenu(WidgetTester t) async {
-  await t.sendKeyEvent(LogicalKeyboardKey.escape);
-  await t.pump(const Duration(milliseconds: 400));
-  if (find.byType(PopupMenuItem<int>).evaluate().isNotEmpty || find.byType(PopupMenuItem<String>).evaluate().isNotEmpty) {
-    await t.tapAt(const Offset(8, 600));
-    await t.pump(const Duration(milliseconds: 400));
+Future<void> closeMenu(WidgetTester tester) async {
+  await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+  await tester.pump(const Duration(milliseconds: 400));
+
+  final intMenuOpen = find.byType(PopupMenuItem<int>).evaluate().isNotEmpty;
+  final stringMenuOpen = find.byType(PopupMenuItem<String>).evaluate().isNotEmpty;
+  if (intMenuOpen || stringMenuOpen) {
+    await tester.tapAt(const Offset(8, 600));
+    await tester.pump(const Duration(milliseconds: 400));
   }
 }
 
 /// Open the ☰ menu and pick [entry].
-Future<void> menu(WidgetTester t, String entry) async {
-  await tapTooltip(t, 'Menu');
-  await tapText(t, entry);
+Future<void> openMenuEntry(WidgetTester tester, String entry) async {
+  await tapTooltip(tester, 'Menu');
+  await tapText(tester, entry);
 }
 
-Future<void> addLocation(WidgetTester t, String button, String name, String code) async {
-  await tapTooltip(t, button);
-  await fill(t, 'Name *', name);
-  await fill(t, 'Label code', code);
-  await tapText(t, 'Save');
+Future<void> addLocation(WidgetTester tester, String button, String name, String code) async {
+  await tapTooltip(tester, button);
+  await fillField(tester, 'Name *', name);
+  await fillField(tester, 'Label code', code);
+  await tapText(tester, 'Save');
 }
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('core flow: places → items → find → record (aisle→shelf) → activity', (t) async {
+  testWidgets('core flow: places → items → find → record (aisle→shelf) → activity', (tester) async {
     // phone-sized screen (also makes screenshots look like a phone)
-    t.view.physicalSize = const Size(412, 915);
-    t.view.devicePixelRatio = 1.0;
-    addTearDown(t.view.reset);
-    t.platformDispatcher.platformBrightnessTestValue = Brightness.light; // the host may be in dark mode
-    addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    // The host may be in dark mode.
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await app.main();
-    await t.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
     final auth = Supabase.instance.client.auth;
-    if (auth.currentUser != null) await auth.signOut();
+    if (auth.currentUser != null) {
+      await auth.signOut();
+    }
 
     // fixed second account for the role checks (created once, reused)
     try {
@@ -219,265 +267,304 @@ void main() {
     await session.reload();
 
     // ---- create the test business through the UI
-    await fill(t, 'Business name', 'E2E test (auto-deleted)');
-    await tapText(t, 'Create');
-    await pumpUntil(t, find.text('Find'));
+    await fillField(tester, 'Business name', 'E2E test (auto-deleted)');
+    await tapText(tester, 'Create');
+    await pumpUntil(tester, find.text('Find'));
 
     // ---- places: Warehouse → Aisle B → Shelf 3 + Shelf 4
-    await tapText(t, 'Places');
-    await tapTooltip(t, 'Add site');
-    await fill(t, 'Name *', 'Warehouse');
-    await tapText(t, 'Save');
-    await check(t, find.text('Warehouse'), '#1 new site appears in Places without manual refresh');
-    await tapText(t, 'Warehouse');
-    await addLocation(t, 'Add area', 'Aisle B', 'B');
-    await check(t, find.text('B · Aisle B'), 'new area appears on the site page');
-    await tapText(t, 'B · Aisle B');
-    await check(t, find.byTooltip('Add spot'), '#3 area page offers the + Add spot button');
+    await tapText(tester, 'Places');
+    await tapTooltip(tester, 'Add site');
+    await fillField(tester, 'Name *', 'Warehouse');
+    await tapText(tester, 'Save');
+    await check(
+      tester,
+      find.text('Warehouse'),
+      '#1 new site appears in Places without manual refresh',
+    );
+    await tapText(tester, 'Warehouse');
+    await addLocation(tester, 'Add area', 'Aisle B', 'B');
+    await check(tester, find.text('B · Aisle B'), 'new area appears on the site page');
+    await tapText(tester, 'B · Aisle B');
+    await check(tester, find.byTooltip('Add spot'), '#3 area page offers the + Add spot button');
     checkAbsent(find.text('Put item here'), '#3 area page does NOT offer "Put item here"');
-    await addLocation(t, 'Add spot', 'Shelf 3', 'B-03');
-    await addLocation(t, 'Add spot', 'Shelf 4', 'B-04');
-    await check(t, find.text('B-04 · Shelf 4'), 'spots appear inside the area');
-    await back(t);
-    await back(t);
+    await addLocation(tester, 'Add spot', 'Shelf 3', 'B-03');
+    await addLocation(tester, 'Add spot', 'Shelf 4', 'B-04');
+    await check(tester, find.text('B-04 · Shelf 4'), 'spots appear inside the area');
+    await goBack(tester);
+    await goBack(tester);
 
     // ---- items: add one → list shows it
-    await tapText(t, 'Items');
-    await t.tap(find.byTooltip('New item'));
-    await t.pump(const Duration(milliseconds: 400));
-    await fill(t, 'Name *', 'Folding table');
-    await tapText(t, 'Save');
-    await pumpUntil(t, find.text('Not stocked anywhere'));
-    await back(t);
-    await check(t, find.text('Folding table'), '#4 items list shows the new item');
+    await tapText(tester, 'Items');
+    await tester.tap(find.byTooltip('New item'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await fillField(tester, 'Name *', 'Folding table');
+    await tapText(tester, 'Save');
+    await pumpUntil(tester, find.text('Not stocked anywhere'));
+    await goBack(tester);
+    await check(tester, find.text('Folding table'), '#4 items list shows the new item');
 
     // ---- find: unstocked item is listed
-    await tapText(t, 'Find');
-    await check(t, find.text('Folding table'), '#1 Find lists the new (unstocked) item');
+    await tapText(tester, 'Find');
+    await check(tester, find.text('Folding table'), '#1 Find lists the new (unstocked) item');
 
     // ---- find dropdown
-    await tapText(t, 'Where is… (item, SKU, bin code)');
-    await t.enterText(find.byType(TextField).last, 'fold');
-    await check(t, find.text('MATCHING ITEMS'), '#2 Find search shows a dropdown of matching items');
-    await t.enterText(find.byType(TextField).last, 'B-03');
-    await check(t, find.text('MATCHING PLACES'), '#2 Find dropdown also matches bin codes');
-    await t.tap(find.text('B-03 · Shelf 3').last);
-    await t.pump(const Duration(milliseconds: 600));
-    await check(t, find.text('Put item here'), 'tapping a place suggestion opens the shelf');
-    await back(t);
+    await tapText(tester, 'Where is… (item, SKU, bin code)');
+    await tester.enterText(find.byType(TextField).last, 'fold');
+    await check(
+      tester,
+      find.text('MATCHING ITEMS'),
+      '#2 Find search shows a dropdown of matching items',
+    );
+    await tester.enterText(find.byType(TextField).last, 'B-03');
+    await check(tester, find.text('MATCHING PLACES'), '#2 Find dropdown also matches bin codes');
+    await tester.tap(find.text('B-03 · Shelf 3').last);
+    await tester.pump(const Duration(milliseconds: 600));
+    await check(tester, find.text('Put item here'), 'tapping a place suggestion opens the shelf');
+    await goBack(tester);
 
     // ---- record: Add 5 → aisle → shelf dropdown
-    await tapText(t, 'Record');
-    await choose(t, 'Item', 'Folding table');
-    await choose(t, 'Area', 'B · Aisle B');
-    await choose(t, 'Spot', 'B-03 · Shelf 3');
-    await fill(t, 'Quantity', '5');
-    await snap(t, '04-record-sheet');
-    await tapButton(t, 'Add');
-    await t.pump(const Duration(seconds: 1));
+    await tapText(tester, 'Record');
+    await chooseFromDropdown(tester, 'Item', 'Folding table');
+    await chooseFromDropdown(tester, 'Area', 'B · Aisle B');
+    await chooseFromDropdown(tester, 'Spot', 'B-03 · Shelf 3');
+    await fillField(tester, 'Quantity', '5');
+    await saveScreenshot(tester, '04-record-sheet');
+    await tapButton(tester, 'Add');
+    await tester.pump(const Duration(seconds: 1));
     await check(
-      t,
+      tester,
       find.text('Warehouse › Aisle B › Shelf 3 — 5 ea', findRichText: true),
       '#6 add via area→spot; Find shows where it is',
     );
 
     // ---- record: Move 2 → "take from" only offers stocked places
-    await tapText(t, 'Record');
-    await tapText(t, 'Move');
-    await choose(t, 'Item', 'Folding table');
-    await choose(t, 'Area', 'B · Aisle B', index: 0); // Take from
-    await check(t, find.text('5 ea available'), '#6 take-from auto-picks the only stocked spot and shows qty');
-    await choose(t, 'Area', 'B · Aisle B', index: 1); // Move to
-    await choose(t, 'Spot', 'B-04 · Shelf 4', index: 1);
-    await fill(t, 'Quantity', '2');
-    await tapButton(t, 'Move');
-    await t.pump(const Duration(seconds: 1));
+    await tapText(tester, 'Record');
+    await tapText(tester, 'Move');
+    await chooseFromDropdown(tester, 'Item', 'Folding table');
+    await chooseFromDropdown(tester, 'Area', 'B · Aisle B', index: 0); // Take from
     await check(
-      t,
+      tester,
+      find.text('5 ea available'),
+      '#6 take-from auto-picks the only stocked spot and shows qty',
+    );
+    await chooseFromDropdown(tester, 'Area', 'B · Aisle B', index: 1); // Move to
+    await chooseFromDropdown(tester, 'Spot', 'B-04 · Shelf 4', index: 1);
+    await fillField(tester, 'Quantity', '2');
+    await tapButton(tester, 'Move');
+    await tester.pump(const Duration(seconds: 1));
+    await check(
+      tester,
       find.text('Warehouse › Aisle B › Shelf 4 — 2 ea', findRichText: true),
       'move splits stock across spots',
     );
 
     // ---- activity
-    await tapText(t, 'Activity');
-    await check(t, find.textContaining('+5 ea'), '#5 Activity shows the add');
+    await tapText(tester, 'Activity');
+    await check(tester, find.textContaining('+5 ea'), '#5 Activity shows the add');
     await check(
-      t,
+      tester,
       find.textContaining('2 ea: Warehouse › Aisle B › Shelf 3 → Warehouse › Aisle B › Shelf 4'),
       '#5 Activity shows the move',
     );
 
-    await snap(t, '05-activity');
+    await saveScreenshot(tester, '05-activity');
 
     // ---- screenshots of the main screens
-    await tapText(t, 'Find');
-    await snap(t, '01-find-light');
-    t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
-    await snap(t, '02-find-dark');
-    t.platformDispatcher.platformBrightnessTestValue = Brightness.light;
-    await tapText(t, 'Places');
-    await snap(t, '03-places');
-    await tapText(t, 'Warehouse');
-    await tapText(t, 'B · Aisle B');
-    await tapText(t, 'B-03 · Shelf 3');
-    await snap(t, '06-spot');
-    await back(t);
-    await back(t);
-    await back(t);
+    await tapText(tester, 'Find');
+    await saveScreenshot(tester, '01-find-light');
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await saveScreenshot(tester, '02-find-dark');
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tapText(tester, 'Places');
+    await saveScreenshot(tester, '03-places');
+    await tapText(tester, 'Warehouse');
+    await tapText(tester, 'B · Aisle B');
+    await tapText(tester, 'B-03 · Shelf 3');
+    await saveScreenshot(tester, '06-spot');
+    await goBack(tester);
+    await goBack(tester);
+    await goBack(tester);
 
     // ---- admin edits via the ⋮ menu
-    await tapText(t, 'Items');
-    await pumpUntil(t, optionsOf('Folding table'));
-    await t.tap(optionsOf('Folding table'));
-    await t.pump(const Duration(milliseconds: 500));
-    await check(t, find.text('Delete item'), 'admin item menu offers Delete');
-    await snap(t, '07-item-menu-admin');
-    await tapText(t, 'Edit item');
-    await fill(t, 'Name *', 'Folding table XL');
-    await tapText(t, 'Save');
-    await check(t, find.text('Folding table XL'), 'edit item renames it');
+    await tapText(tester, 'Items');
+    await pumpUntil(tester, optionsOf('Folding table'));
+    await tester.tap(optionsOf('Folding table'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await check(tester, find.text('Delete item'), 'admin item menu offers Delete');
+    await saveScreenshot(tester, '07-item-menu-admin');
+    await tapText(tester, 'Edit item');
+    await fillField(tester, 'Name *', 'Folding table XL');
+    await tapText(tester, 'Save');
+    await check(tester, find.text('Folding table XL'), 'edit item renames it');
 
-    await tapText(t, 'Places');
-    await pumpUntil(t, optionsOf('Warehouse'));
-    await t.tap(optionsOf('Warehouse'));
-    await t.pump(const Duration(milliseconds: 500));
-    await tapText(t, 'Edit site');
-    await fill(t, 'Name *', 'Warehouse 2');
-    await fill(t, 'Site manager', 'Wally Warehouse');
-    await fill(t, 'Manager phone', '555-0199');
-    await tapText(t, 'Save');
-    await check(t, find.text('Warehouse 2'), 'edit site renames it');
-    await tapText(t, 'Find');
+    await tapText(tester, 'Places');
+    await pumpUntil(tester, optionsOf('Warehouse'));
+    await tester.tap(optionsOf('Warehouse'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tapText(tester, 'Edit site');
+    await fillField(tester, 'Name *', 'Warehouse 2');
+    await fillField(tester, 'Site manager', 'Wally Warehouse');
+    await fillField(tester, 'Manager phone', '555-0199');
+    await tapText(tester, 'Save');
+    await check(tester, find.text('Warehouse 2'), 'edit site renames it');
+    await tapText(tester, 'Find');
     await check(
-      t,
+      tester,
       find.text('Warehouse 2 › Aisle B › Shelf 3 — 3 ea', findRichText: true),
       'site rename flows through to Find paths',
     );
 
     // delete: blocked while stock remains, allowed when empty
-    await tapText(t, 'Places');
-    await pumpUntil(t, optionsOf('Warehouse 2'));
-    await t.tap(optionsOf('Warehouse 2'));
-    await t.pump(const Duration(milliseconds: 500));
-    await tapText(t, 'Delete site');
-    await tapButton(t, 'Delete');
+    await tapText(tester, 'Places');
+    await pumpUntil(tester, optionsOf('Warehouse 2'));
+    await tester.tap(optionsOf('Warehouse 2'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tapText(tester, 'Delete site');
+    await tapButton(tester, 'Delete');
     await check(
-      t,
+      tester,
       find.textContaining("Can't delete"),
       'deleting a site holding stock is refused with a clear message',
     );
-    await tapText(t, 'Items');
-    await t.tap(find.byTooltip('New item'));
-    await t.pump(const Duration(milliseconds: 400));
-    await fill(t, 'Name *', 'Temp item');
-    await tapText(t, 'Save');
-    await pumpUntil(t, find.text('Not stocked anywhere'));
-    await back(t);
-    await pumpUntil(t, optionsOf('Temp item'));
-    await t.tap(optionsOf('Temp item'));
-    await t.pump(const Duration(milliseconds: 500));
-    await tapText(t, 'Delete item');
-    await tapButton(t, 'Delete');
-    await t.pump(const Duration(seconds: 1));
+    await tapText(tester, 'Items');
+    await tester.tap(find.byTooltip('New item'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await fillField(tester, 'Name *', 'Temp item');
+    await tapText(tester, 'Save');
+    await pumpUntil(tester, find.text('Not stocked anywhere'));
+    await goBack(tester);
+    await pumpUntil(tester, optionsOf('Temp item'));
+    await tester.tap(optionsOf('Temp item'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tapText(tester, 'Delete item');
+    await tapButton(tester, 'Delete');
+    await tester.pump(const Duration(seconds: 1));
     checkAbsent(find.text('Temp item'), 'delete item removes it');
-    await tapText(t, 'Places');
-    await pumpUntil(t, find.byTooltip('Add site'));
-    await snap(t, '10-places-circle-add');
+    await tapText(tester, 'Places');
+    await pumpUntil(tester, find.byTooltip('Add site'));
+    await saveScreenshot(tester, '10-places-circle-add');
 
     // ---- organization info (admin) → shared with everyone via Contacts
-    await tapText(t, 'Find');
-    await menu(t, 'Organization info');
-    await fill(t, 'Phone', '555-0100');
-    await fill(t, 'Contact name', 'Pat Lead');
-    await fill(t, 'Contact title', 'Operations manager');
-    await fill(t, 'Contact phone', '555-0101');
-    await t.scrollUntilVisible(find.text('Notes'), 300, scrollable: find.byType(Scrollable).last);
-    await fill(t, 'Notes', 'Gate code 1234 (admin note)');
-    await snap(t, '11-org-info-form');
-    await tapButton(t, 'Save');
-    await check(t, find.text('Organization info saved'), 'admin saves organization info');
-    await pumpUntil(t, find.text('Find'));
+    await tapText(tester, 'Find');
+    await openMenuEntry(tester, 'Organization info');
+    await fillField(tester, 'Phone', '555-0100');
+    await fillField(tester, 'Contact name', 'Pat Lead');
+    await fillField(tester, 'Contact title', 'Operations manager');
+    await fillField(tester, 'Contact phone', '555-0101');
+    await tester.scrollUntilVisible(
+      find.text('Notes'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await fillField(tester, 'Notes', 'Gate code 1234 (admin note)');
+    await saveScreenshot(tester, '11-org-info-form');
+    await tapButton(tester, 'Save');
+    await check(tester, find.text('Organization info saved'), 'admin saves organization info');
+    await pumpUntil(tester, find.text('Find'));
 
     // ---- role checks: Viewer sees no ⋮ menus and no add/record buttons
     await Repo.addMember(staffEmail, 'viewer');
-    await signInAs(t, staffEmail);
-    await check(t, find.textContaining('Viewer ·'), 'viewer signed in');
-    await tapTooltip(t, 'Menu');
+    await signInAs(tester, staffEmail);
+    await check(tester, find.textContaining('Viewer ·'), 'viewer signed in');
+    await tapTooltip(tester, 'Menu');
     checkAbsent(find.text('Organization info'), 'viewer: no Organization info in the menu');
     checkAbsent(find.text('Manage organizations'), 'viewer: no Manage organizations');
-    await tapText(t, 'Contacts');
-    await check(t, find.text('Pat Lead'), 'viewer sees the main contact');
-    await check(t, find.text('555-0101'), 'viewer sees the main contact phone');
-    await check(t, find.text('Wally Warehouse'), 'viewer sees the site manager');
-    await check(t, find.text('555-0199'), 'viewer sees the site manager phone');
+    await tapText(tester, 'Contacts');
+    await check(tester, find.text('Pat Lead'), 'viewer sees the main contact');
+    await check(tester, find.text('555-0101'), 'viewer sees the main contact phone');
+    await check(tester, find.text('Wally Warehouse'), 'viewer sees the site manager');
+    await check(tester, find.text('555-0199'), 'viewer sees the site manager phone');
     checkAbsent(find.textContaining('Gate code'), 'viewer does not see admin notes');
-    await snap(t, '12-contacts-viewer');
-    await back(t);
-    await pumpUntil(t, find.text('Folding table XL'));
+    await saveScreenshot(tester, '12-contacts-viewer');
+    await goBack(tester);
+    await pumpUntil(tester, find.text('Folding table XL'));
     checkAbsent(find.byTooltip('Options'), 'viewer: no ⋮ menus on Find');
     checkAbsent(find.text('Record'), 'viewer: no Record button');
-    await snap(t, '08-find-viewer');
-    await tapText(t, 'Places');
-    await pumpUntil(t, find.text('Warehouse 2'));
+    await saveScreenshot(tester, '08-find-viewer');
+    await tapText(tester, 'Places');
+    await pumpUntil(tester, find.text('Warehouse 2'));
     checkAbsent(find.byTooltip('Options'), 'viewer: no ⋮ menus on Places');
     checkAbsent(find.byTooltip('Add site'), 'viewer: no + Add site');
-    await tapText(t, 'Items');
-    await pumpUntil(t, find.text('Folding table XL'));
+    await tapText(tester, 'Items');
+    await pumpUntil(tester, find.text('Folding table XL'));
     checkAbsent(find.byTooltip('Options'), 'viewer: no ⋮ menus on Items');
     checkAbsent(find.byTooltip('New item'), 'viewer: no New item');
 
     // ---- role checks: User can edit items but not delete them or touch places
-    await signInAs(t, testEmail);
+    await signInAs(tester, testEmail);
     await Repo.addMember(staffEmail, 'user');
-    await signInAs(t, staffEmail);
-    await check(t, find.textContaining('User ·'), 'user signed in');
-    await check(t, find.text('Record'), 'user: has Record button');
-    await tapText(t, 'Items');
-    await pumpUntil(t, optionsOf('Folding table XL'));
-    await t.tap(optionsOf('Folding table XL'));
-    await t.pump(const Duration(milliseconds: 500));
-    await check(t, find.text('Edit item'), 'user: item menu offers Edit');
+    await signInAs(tester, staffEmail);
+    await check(tester, find.textContaining('User ·'), 'user signed in');
+    await check(tester, find.text('Record'), 'user: has Record button');
+    await tapText(tester, 'Items');
+    await pumpUntil(tester, optionsOf('Folding table XL'));
+    await tester.tap(optionsOf('Folding table XL'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await check(tester, find.text('Edit item'), 'user: item menu offers Edit');
     checkAbsent(find.text('Delete item'), 'user: item menu has no Delete');
-    await snap(t, '09-item-menu-user');
-    await closeMenu(t);
-    await t.pump(const Duration(milliseconds: 500));
-    await tapText(t, 'Places');
-    await pumpUntil(t, find.text('Warehouse 2'));
+    await saveScreenshot(tester, '09-item-menu-user');
+    await closeMenu(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tapText(tester, 'Places');
+    await pumpUntil(tester, find.text('Warehouse 2'));
     checkAbsent(find.byTooltip('Options'), 'user: no ⋮ menus on sites');
     checkAbsent(find.byTooltip('Add site'), 'user: no + Add site');
 
     // ---- Manage organizations: only for admins of 2+ businesses; Open really switches
-    await signInAs(t, testEmail);
-    await tapTooltip(t, 'Menu');
-    checkAbsent(find.text('Manage organizations'), 'admin of one business: no Manage organizations');
-    await closeMenu(t);
-    await t.pump(const Duration(milliseconds: 400));
+    await signInAs(tester, testEmail);
+    await tapTooltip(tester, 'Menu');
+    checkAbsent(
+      find.text('Manage organizations'),
+      'admin of one business: no Manage organizations',
+    );
+    await closeMenu(tester);
+    await tester.pump(const Duration(milliseconds: 400));
     await Repo.createOrg('E2E second (auto-deleted)');
-    await t.pump(const Duration(seconds: 1));
-    await menu(t, 'Manage organizations');
-    await check(t, find.text('E2E second (auto-deleted)'), 'manage page lists the second business');
-    await snap(t, '13-manage-orgs');
-    await t.tap(optionsOf('E2E second (auto-deleted)'));
-    await t.pump(const Duration(milliseconds: 500));
-    await tapText(t, 'Open');
-    await check(t, find.textContaining('Admin ·'), 'back on home after Open');
-    await check(t, find.text('E2E second (auto-deleted)'), 'Open switches the app to that business');
+    await tester.pump(const Duration(seconds: 1));
+    await openMenuEntry(tester, 'Manage organizations');
+    await check(
+      tester,
+      find.text('E2E second (auto-deleted)'),
+      'manage page lists the second business',
+    );
+    await saveScreenshot(tester, '13-manage-orgs');
+    await tester.tap(optionsOf('E2E second (auto-deleted)'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tapText(tester, 'Open');
+    await check(tester, find.textContaining('Admin ·'), 'back on home after Open');
+    await check(
+      tester,
+      find.text('E2E second (auto-deleted)'),
+      'Open switches the app to that business',
+    );
 
     // ---- non-admin in 2 businesses: same page, read-only "Switch organization"
     await Repo.addMember(staffEmail, 'viewer'); // into the second business (now open)
-    await signInAs(t, staffEmail); // staff = User in the first, Viewer in the second
-    await menu(t, 'Switch organization');
-    await check(t, find.text('Switch organization'), 'non-admin gets the read-only Switch organization page');
-    await pumpUntil(t, optionsOf('E2E test (auto-deleted)'));
-    await t.tap(optionsOf('E2E test (auto-deleted)'));
-    await t.pump(const Duration(milliseconds: 500));
-    await check(t, find.text('Open'), 'non-admin card menu offers Open');
+    await signInAs(tester, staffEmail); // staff = User in the first, Viewer in the second
+    await openMenuEntry(tester, 'Switch organization');
+    await check(
+      tester,
+      find.text('Switch organization'),
+      'non-admin gets the read-only Switch organization page',
+    );
+    await pumpUntil(tester, optionsOf('E2E test (auto-deleted)'));
+    await tester.tap(optionsOf('E2E test (auto-deleted)'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await check(tester, find.text('Open'), 'non-admin card menu offers Open');
     checkAbsent(find.text('Edit info'), 'non-admin card menu has no Edit info');
     checkAbsent(find.text('Delete organization'), 'non-admin card menu has no Delete');
-    await snap(t, '14-switch-org-nonadmin');
-    await tapText(t, 'Open');
-    await check(t, find.textContaining('User ·'), 'switching changes business and role (now User)');
-    await check(t, find.text('E2E test (auto-deleted)'), 'non-admin Open switches the business');
+    await saveScreenshot(tester, '14-switch-org-nonadmin');
+    await tapText(tester, 'Open');
+    await check(
+      tester,
+      find.textContaining('User ·'),
+      'switching changes business and role (now User)',
+    );
+    await check(
+      tester,
+      find.text('E2E test (auto-deleted)'),
+      'non-admin Open switches the business',
+    );
 
     debugPrint('PROBLEMS: $problems');
     expect(problems, isEmpty);

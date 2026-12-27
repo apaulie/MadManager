@@ -9,13 +9,13 @@ class MM {
   static const safety = Color(0xFFFFC400); // hazard yellow: the "do something" color
   static const ink = Color(0xFF111418);
 
-  // movement kinds, also used for icons in history
+  // Movement kinds, also used for icons in history.
   static const add = Color(0xFF1B873F);
   static const remove = Color(0xFFC62828);
   static const move = Color(0xFF1565C0);
   static const count = Color(0xFFB26A00);
 
-  static Color kind(String k) => switch (k) {
+  static Color kind(String movementKind) => switch (movementKind) {
     'receive' => add,
     'remove' => remove,
     'move' => move,
@@ -24,48 +24,59 @@ class MM {
   };
 }
 
-ThemeData buildTheme(Brightness b) {
-  final dark = b == Brightness.dark;
+ThemeData buildTheme(Brightness brightness) {
+  final isDark = brightness == Brightness.dark;
+
   final scheme =
       ColorScheme.fromSeed(
         seedColor: MM.navy,
-        brightness: b,
+        brightness: brightness,
         contrastLevel: 1.0,
         dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
       ).copyWith(
-        primary: dark ? const Color(0xFF9CC2FF) : MM.navy,
-        onPrimary: dark ? MM.ink : Colors.white,
+        primary: isDark ? const Color(0xFF9CC2FF) : MM.navy,
+        onPrimary: isDark ? MM.ink : Colors.white,
         secondary: MM.safety,
         onSecondary: MM.ink,
-        error: dark ? const Color(0xFFFF8A80) : MM.remove,
-        surface: dark ? const Color(0xFF1A1F29) : Colors.white,
-        onSurface: dark ? Colors.white : MM.ink,
-        onSurfaceVariant: dark ? const Color(0xFFC9D1DE) : const Color(0xFF3D4552),
-        outline: dark ? const Color(0xFF8C96A8) : const Color(0xFF5A6270),
-        outlineVariant: dark ? const Color(0xFF39414F) : const Color(0xFFCDD3DD),
+        error: isDark ? const Color(0xFFFF8A80) : MM.remove,
+        surface: isDark ? const Color(0xFF1A1F29) : Colors.white,
+        onSurface: isDark ? Colors.white : MM.ink,
+        onSurfaceVariant: isDark ? const Color(0xFFC9D1DE) : const Color(0xFF3D4552),
+        outline: isDark ? const Color(0xFF8C96A8) : const Color(0xFF5A6270),
+        outlineVariant: isDark ? const Color(0xFF39414F) : const Color(0xFFCDD3DD),
       );
+
   final base = ThemeData(colorScheme: scheme, useMaterial3: true);
-  final text = base.textTheme
+
+  final textTheme = base.textTheme
       .apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface)
       .copyWith(
         titleLarge: base.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-        titleMedium: base.textTheme.titleMedium?.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+        titleMedium: base.textTheme.titleMedium?.copyWith(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+        ),
         titleSmall: base.textTheme.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w800),
         bodyLarge: base.textTheme.bodyLarge?.copyWith(fontSize: 17, fontWeight: FontWeight.w500),
         bodyMedium: base.textTheme.bodyMedium?.copyWith(fontSize: 15, fontWeight: FontWeight.w500),
         labelLarge: base.textTheme.labelLarge?.copyWith(fontSize: 16, fontWeight: FontWeight.w800),
       );
-  final radius = BorderRadius.circular(14);
+
+  final cardRadius = BorderRadius.circular(14);
 
   return base.copyWith(
-    textTheme: text,
-    scaffoldBackgroundColor: dark ? const Color(0xFF0E1117) : const Color(0xFFE6EAF0),
+    textTheme: textTheme,
+    scaffoldBackgroundColor: isDark ? const Color(0xFF0E1117) : const Color(0xFFE6EAF0),
     appBarTheme: AppBarTheme(
-      backgroundColor: dark ? MM.navyDark : MM.navy,
+      backgroundColor: isDark ? MM.navyDark : MM.navy,
       foregroundColor: Colors.white,
       elevation: 0,
       centerTitle: false,
-      titleTextStyle: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: Colors.white),
+      titleTextStyle: const TextStyle(
+        fontSize: 21,
+        fontWeight: FontWeight.w800,
+        color: Colors.white,
+      ),
       iconTheme: const IconThemeData(size: 28, color: Colors.white),
       actionsIconTheme: const IconThemeData(size: 28, color: Colors.white),
     ),
@@ -76,12 +87,15 @@ ThemeData buildTheme(Brightness b) {
       shadowColor: Colors.black,
       indicatorColor: MM.safety,
       iconTheme: WidgetStateProperty.resolveWith(
-        (s) => IconThemeData(size: 28, color: s.contains(WidgetState.selected) ? MM.ink : scheme.onSurfaceVariant),
+        (states) => IconThemeData(
+          size: 28,
+          color: states.contains(WidgetState.selected) ? MM.ink : scheme.onSurfaceVariant,
+        ),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (s) => TextStyle(
+        (states) => TextStyle(
           fontSize: 14,
-          fontWeight: s.contains(WidgetState.selected) ? FontWeight.w900 : FontWeight.w600,
+          fontWeight: states.contains(WidgetState.selected) ? FontWeight.w900 : FontWeight.w600,
           color: scheme.onSurface,
         ),
       ),
@@ -92,7 +106,11 @@ ThemeData buildTheme(Brightness b) {
       elevation: 6,
       highlightElevation: 10,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      extendedTextStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 0.3),
+      extendedTextStyle: const TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w900,
+        letterSpacing: 0.3,
+      ),
       extendedIconLabelSpacing: 10,
       extendedSizeConstraints: const BoxConstraints(minHeight: 60, minWidth: 60),
       iconSize: 28,
@@ -122,14 +140,16 @@ ThemeData buildTheme(Brightness b) {
         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
       ),
     ),
-    iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(minimumSize: const Size(48, 48), iconSize: 26)),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(minimumSize: const Size(48, 48), iconSize: 26),
+    ),
     cardTheme: CardThemeData(
       color: scheme.surface,
-      elevation: dark ? 0 : 1.5,
+      elevation: isDark ? 0 : 1.5,
       shadowColor: Colors.black54,
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       shape: RoundedRectangleBorder(
-        borderRadius: radius,
+        borderRadius: cardRadius,
         side: BorderSide(color: scheme.outlineVariant, width: 1),
       ),
       clipBehavior: Clip.antiAlias,
@@ -148,9 +168,13 @@ ThemeData buildTheme(Brightness b) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: dark ? const Color(0xFF232A36) : Colors.white,
+      fillColor: isDark ? const Color(0xFF232A36) : Colors.white,
       labelStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-      floatingLabelStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: scheme.primary),
+      floatingLabelStyle: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w800,
+        color: scheme.primary,
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       enabledBorder: OutlineInputBorder(
@@ -175,12 +199,14 @@ ThemeData buildTheme(Brightness b) {
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(48, 50)),
-        textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        ),
         backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? scheme.primary : null,
+          (states) => states.contains(WidgetState.selected) ? scheme.primary : null,
         ),
         foregroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? scheme.onPrimary : scheme.onSurface,
+          (states) => states.contains(WidgetState.selected) ? scheme.onPrimary : scheme.onSurface,
         ),
         side: WidgetStatePropertyAll(BorderSide(color: scheme.outline, width: 1.5)),
       ),
@@ -204,7 +230,11 @@ ThemeData buildTheme(Brightness b) {
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: MM.ink,
-      contentTextStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
+      contentTextStyle: const TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: Colors.white,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 1),

@@ -10,33 +10,56 @@ import 'session.dart';
 ///  * bumped by ONE realtime channel per org when another device changes stock/movements.
 /// Screens mix in [ReloadOnChange] and reload when it fires.
 class DataChanges extends ChangeNotifier {
-  RealtimeChannel? _ch;
-  String? _org;
-  Timer? _debounce;
+  /// The realtime channel for [_watchedOrgId]; null while no org is watched.
+  RealtimeChannel? _channel;
+
+  /// The org whose changes we listen to; null when signed out.
+  String? _watchedOrgId;
+
+  /// Waits a moment so a burst of changes causes one reload; null until the first bump.
+  Timer? _debounceTimer;
+
+  /// Tables whose changes should make screens reload.
+  static const _watchedTables = ['stock', 'movement', 'item', 'area', 'spot', 'site'];
 
   void bump() {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 250), notifyListeners);
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 250), notifyListeners);
   }
 
   void watchOrg(String? orgId) {
-    if (orgId == _org) return;
+    if (orgId == _watchedOrgId) {
+      return;
+    }
+
     final client = Supabase.instance.client;
-    if (_ch != null) client.removeChannel(_ch!);
-    _ch = null;
-    _org = orgId;
-    if (orgId == null) return;
-    final ch = client.channel('org-$orgId');
-    for (final table in ['stock', 'movement', 'item', 'area', 'spot', 'site']) {
-      ch.onPostgresChanges(
+
+    final oldChannel = _channel;
+    if (oldChannel != null) {
+      client.removeChannel(oldChannel);
+    }
+    _channel = null;
+    _watchedOrgId = orgId;
+
+    if (orgId == null) {
+      return;
+    }
+
+    final newChannel = client.channel('org-$orgId');
+    for (final table in _watchedTables) {
+      newChannel.onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: table,
-        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'org_id', value: orgId),
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'org_id',
+          value: orgId,
+        ),
         callback: (_) => bump(),
       );
     }
-    _ch = ch.subscribe();
+    _channel = newChannel.subscribe();
   }
 }
 
@@ -49,7 +72,10 @@ mixin ReloadOnChange<T extends StatefulWidget> on State<T> {
   void reload();
 
   void _onChange() {
-    if (mounted && session.current != null) reload(); // skip after sign-out
+    // Skip after sign-out: there is no business to load for.
+    if (mounted && session.current != null) {
+      reload();
+    }
   }
 
   @override

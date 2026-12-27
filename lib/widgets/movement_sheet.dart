@@ -6,9 +6,11 @@ import '../data/session.dart';
 import 'common.dart';
 
 /// Lower-case storage-level words for sentences, from the business's own labels.
-class L {
+class _StorageWords {
   static String get area => session.current!.areaLabel.toLowerCase();
+
   static String get spot => session.current!.spotLabel.toLowerCase();
+
   static String get spots => session.current!.spotsLabel.toLowerCase();
 }
 
@@ -23,17 +25,19 @@ Future<bool> showMovementSheet(
   Loc? location,
   String kind = 'receive',
 }) async {
-  final done = await showModalBottomSheet<bool>(
+  final recorded = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => _MovementSheet(initialItemId: item?.id ?? itemId, location: location, kind: kind),
+    builder: (_) =>
+        _MovementSheet(initialItemId: item?.id ?? itemId, location: location, kind: kind),
   );
-  return done ?? false;
+  return recorded ?? false;
 }
 
 class _MovementSheet extends StatefulWidget {
   const _MovementSheet({this.initialItemId, this.location, required this.kind});
+
   final String? initialItemId;
   final Loc? location;
   final String kind;
@@ -44,83 +48,163 @@ class _MovementSheet extends StatefulWidget {
 
 class _MovementSheetState extends State<_MovementSheet> {
   late String kind = widget.kind;
-  String? itemId;
-  Loc? fromArea, fromSpot, toArea, toSpot;
-  final qty = TextEditingController();
-  final note = TextEditingController();
-  bool busy = false;
 
-  late Future<void> loading;
+  /// The chosen item; null until one is picked.
+  String? itemId;
+
+  // The chosen places. Each is null until the user (or the page we came from) picks one.
+  Loc? fromArea;
+  Loc? fromSpot;
+  Loc? toArea;
+  Loc? toSpot;
+
+  final quantityController = TextEditingController();
+  final noteController = TextEditingController();
+  bool isSaving = false;
+
+  // `late` because it is started in initState, after itemId is set from the widget.
+  late Future<void> loadingFuture;
+
   List<Item> items = [];
-  List<Loc> locs = [];
-  Map<String, Loc> byId = {};
-  Map<String, StockRow> itemStock = {}; // locationId → stock of the chosen item
+  List<Loc> locations = [];
+  Map<String, Loc> locationsById = {};
+
+  /// locationId → stock of the chosen item.
+  Map<String, StockRow> itemStock = {};
 
   @override
   void initState() {
     super.initState();
     itemId = widget.initialItemId;
-    loading = _load();
+    loadingFuture = _load();
   }
 
   Future<void> _load() async {
-    final r = await Future.wait([Repo.items(), Repo.allLocations()]);
-    items = r[0] as List<Item>;
-    locs = r[1] as List<Loc>;
-    byId = {for (final l in locs) l.id: l};
+    final results = await Future.wait([Repo.items(), Repo.allLocations()]);
+    items = results[0] as List<Item>;
+    locations = results[1] as List<Loc>;
+    locationsById = {for (final location in locations) location.id: location};
+
     await _loadItemStock();
     _applyContextLocation();
   }
 
   Future<void> _loadItemStock() async {
-    itemStock = itemId == null ? {} : {for (final s in await Repo.stockForItem(itemId!)) s.locationId: s};
+    final chosenItemId = itemId;
+    if (chosenItemId == null) {
+      itemStock = {};
+      return;
+    }
+
+    final stockRows = await Repo.stockForItem(chosenItemId);
+    itemStock = {for (final row in stockRows) row.locationId: row};
   }
 
   // ---------------------------------------------------------------- tree helpers
-  Loc areaOf(Loc l) {
-    var cur = l;
-    while (cur.parentId != null && byId[cur.parentId] != null) {
-      cur = byId[cur.parentId]!;
+
+  Loc areaOf(Loc location) {
+    var current = location;
+    while (current.parentId != null && locationsById[current.parentId] != null) {
+      current = locationsById[current.parentId]!;
     }
-    return cur;
+    return current;
   }
 
-  bool get multiSite => locs.map((l) => l.siteId).toSet().length > 1;
-  String areaText(Loc a) => multiSite ? '${a.siteName} › ${a.label}' : a.label;
-
-  String spotText(Loc s, Loc area) {
-    final rel = s.path.startsWith('${area.path} › ') ? s.path.substring(area.path.length + 3) : s.name;
-    final code = s.code == null || s.code!.isEmpty ? '' : '${s.code} · ';
-    return '$code$rel';
+  bool get multiSite {
+    final siteIds = locations.map((location) => location.siteId).toSet();
+    return siteIds.length > 1;
   }
 
-  List<Loc> get allAreas => locs.where((l) => l.isArea).toList();
-  List<Loc> spotsIn(Loc area) => locs.where((l) => !l.isArea && areaOf(l).id == area.id).toList();
+  String areaText(Loc area) {
+    if (multiSite) {
+      return '${area.siteName} › ${area.label}';
+    }
+    return area.label;
+  }
 
-  // "Take from" only offers places that actually hold the chosen item.
+  String spotText(Loc spot, Loc area) {
+    final areaPrefix = '${area.path} › ';
+
+    final String pathInArea;
+    if (spot.path.startsWith(areaPrefix)) {
+      pathInArea = spot.path.substring(area.path.length + 3);
+    } else {
+      pathInArea = spot.name;
+    }
+
+    final hasCode = spot.code != null && spot.code!.isNotEmpty;
+    final codePrefix = hasCode ? '${spot.code} · ' : '';
+    return '$codePrefix$pathInArea';
+  }
+
+  List<Loc> get allAreas => locations.where((location) => location.isArea).toList();
+
+  List<Loc> spotsIn(Loc area) {
+    return locations
+        .where((location) => !location.isArea && areaOf(location).id == area.id)
+        .toList();
+  }
+
+  /// "Take from" only offers places that actually hold the chosen item.
   List<Loc> get stockedAreas {
-    final seen = <String>{};
-    return [
-      for (final id in itemStock.keys)
-        if (byId[id] != null && seen.add(areaOf(byId[id]!).id)) areaOf(byId[id]!),
-    ]..sort((a, b) => a.fullPath.compareTo(b.fullPath));
+    final seenAreaIds = <String>{};
+    final areas = <Loc>[];
+
+    for (final locationId in itemStock.keys) {
+      final location = locationsById[locationId];
+      if (location == null) {
+        continue;
+      }
+
+      final area = areaOf(location);
+      final isNewArea = seenAreaIds.add(area.id);
+      if (isNewArea) {
+        areas.add(area);
+      }
+    }
+
+    areas.sort((first, second) => first.fullPath.compareTo(second.fullPath));
+    return areas;
   }
 
-  List<Loc> stockedSpotsIn(Loc area) => [
-    for (final id in itemStock.keys)
-      if (byId[id] != null && areaOf(byId[id]!).id == area.id) byId[id]!,
-  ]..sort((a, b) => a.path.compareTo(b.path));
+  List<Loc> stockedSpotsIn(Loc area) {
+    final spots = <Loc>[];
+
+    for (final locationId in itemStock.keys) {
+      final location = locationsById[locationId];
+      if (location != null && areaOf(location).id == area.id) {
+        spots.add(location);
+      }
+    }
+
+    spots.sort((first, second) => first.path.compareTo(second.path));
+    return spots;
+  }
 
   bool get needsFrom => kind == 'remove' || kind == 'move';
+
   bool get needsTo => kind != 'remove';
 
   /// The spot/area we came from fills whichever slot makes sense for the chosen action.
   void _applyContextLocation() {
-    fromArea = fromSpot = toArea = toSpot = null;
-    final l = widget.location == null ? null : byId[widget.location!.id];
-    if (l == null) return;
-    final area = areaOf(l);
-    final spot = l.isArea ? null : l;
+    fromArea = null;
+    fromSpot = null;
+    toArea = null;
+    toSpot = null;
+
+    final contextLocation = widget.location;
+    if (contextLocation == null) {
+      return;
+    }
+
+    final location = locationsById[contextLocation.id];
+    if (location == null) {
+      return;
+    }
+
+    final area = areaOf(location);
+    final Loc? spot = location.isArea ? null : location;
+
     if (needsFrom) {
       fromArea = area;
       fromSpot = spot;
@@ -130,39 +214,68 @@ class _MovementSheetState extends State<_MovementSheet> {
     }
   }
 
-  Future<void> _submit() async {
-    final n = int.tryParse(qty.text.trim());
-    if (itemId == null) return toast(context, 'Pick an item');
-    if (needsFrom && fromSpot == null) return toast(context, 'Pick the ${L.area} and ${L.spot} it comes from');
+  /// What went wrong with the form, or null when it is ready to save.
+  String? _formProblem(int? quantity) {
+    if (itemId == null) {
+      return 'Pick an item';
+    }
+
+    final area = _StorageWords.area;
+    final spot = _StorageWords.spot;
+
+    if (needsFrom && fromSpot == null) {
+      return 'Pick the $area and $spot it comes from';
+    }
+
     if (needsTo && toSpot == null) {
-      return toast(
-        context,
-        kind == 'adjust'
-            ? 'Pick the ${L.area} and ${L.spot} you counted'
-            : 'Pick the ${L.area} and ${L.spot} it goes in',
-      );
+      if (kind == 'adjust') {
+        return 'Pick the $area and $spot you counted';
+      }
+      return 'Pick the $area and $spot it goes in';
     }
-    if (n == null || n < 0 || (kind != 'adjust' && n == 0)) return toast(context, 'Enter a quantity');
-    if (kind == 'adjust' && !session.current!.canManage && note.text.trim().isEmpty) {
-      return toast(context, 'Add a note saying why the count changed');
+
+    final zeroNotAllowed = kind != 'adjust' && quantity == 0;
+    if (quantity == null || quantity < 0 || zeroNotAllowed) {
+      return 'Enter a quantity';
     }
+
+    final noteRequired = kind == 'adjust' && !session.current!.canManage;
+    if (noteRequired && noteController.text.trim().isEmpty) {
+      return 'Add a note saying why the count changed';
+    }
+
+    return null;
+  }
+
+  Future<void> _submit() async {
+    final quantity = int.tryParse(quantityController.text.trim());
+
+    final problem = _formProblem(quantity);
+    if (problem != null) {
+      toast(context, problem);
+      return;
+    }
+
     setState(() {
-      busy = true;
+      isSaving = true;
     });
+
     try {
       await Repo.recordMovement(
         itemId: itemId!,
         kind: kind,
-        qty: n,
+        qty: quantity!,
         fromId: needsFrom ? fromSpot!.id : null,
         toId: needsTo ? toSpot!.id : null,
-        note: note.text,
+        note: noteController.text,
       );
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
-          busy = false;
+          isSaving = false;
         });
         showError(context, e);
       }
@@ -170,6 +283,35 @@ class _MovementSheetState extends State<_MovementSheet> {
   }
 
   // ---------------------------------------------------------------- UI
+
+  /// Title over the "where it goes" picker.
+  String get _destinationTitle => switch (kind) {
+    'adjust' => 'Counted at',
+    'move' => 'Move to',
+    _ => 'Put on',
+  };
+
+  /// Helper text under the spot dropdown, or null when the choice is clear.
+  String? _spotHelperText(Loc? area, List<Loc> spots) {
+    if (area == null) {
+      return 'Pick the ${_StorageWords.area} first';
+    }
+
+    if (spots.isEmpty) {
+      return 'No ${_StorageWords.spots} in ${area.name} yet. Add one under Places.';
+    }
+
+    return null;
+  }
+
+  /// When counting, show what the system thinks is in each spot now.
+  String Function(Loc)? _currentCountHint(String unit) {
+    if (kind != 'adjust' || itemStock.isEmpty) {
+      return null;
+    }
+    return (spot) => '  (${itemStock[spot.id]?.qty ?? 0} $unit now)';
+  }
+
   Widget _placePicker({
     required String title,
     required List<Loc> areas,
@@ -184,10 +326,20 @@ class _MovementSheetState extends State<_MovementSheet> {
     if (areas.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text('$title: $noAreas', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        child: Text(
+          '$title: $noAreas',
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
       );
     }
-    final spots = area == null ? <Loc>[] : spotsOf(area);
+
+    final List<Loc> spots;
+    if (area == null) {
+      spots = <Loc>[];
+    } else {
+      spots = spotsOf(area);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -199,8 +351,11 @@ class _MovementSheetState extends State<_MovementSheet> {
           label: Text(session.current!.areaLabel),
           leadingIcon: const Icon(Icons.grid_view),
           initialSelection: area?.id,
-          dropdownMenuEntries: [for (final a in areas) DropdownMenuEntry(value: a.id, label: areaText(a))],
-          onSelected: (id) => onArea(id == null ? null : byId[id]),
+          dropdownMenuEntries: [
+            for (final areaOption in areas)
+              DropdownMenuEntry(value: areaOption.id, label: areaText(areaOption)),
+          ],
+          onSelected: (id) => onArea(id == null ? null : locationsById[id]),
         ),
         const SizedBox(height: 10),
         DropdownMenu<String>(
@@ -209,149 +364,188 @@ class _MovementSheetState extends State<_MovementSheet> {
           enabled: area != null && spots.isNotEmpty,
           label: Text(session.current!.spotLabel),
           leadingIcon: const Icon(Icons.shelves),
-          helperText: area == null
-              ? 'Pick the ${L.area} first'
-              : spots.isEmpty
-              ? 'No ${L.spots} in ${area.name} yet. Add one under Places.'
-              : null,
+          helperText: _spotHelperText(area, spots),
           initialSelection: spot?.id,
           dropdownMenuEntries: [
-            for (final s in spots)
-              DropdownMenuEntry(value: s.id, label: '${spotText(s, area!)}${qtyHint?.call(s) ?? ''}'),
+            for (final spotOption in spots)
+              DropdownMenuEntry(
+                value: spotOption.id,
+                label: '${spotText(spotOption, area!)}${qtyHint?.call(spotOption) ?? ''}',
+              ),
           ],
-          onSelected: (id) => onSpot(id == null ? null : byId[id]),
+          onSelected: (id) => onSpot(id == null ? null : locationsById[id]),
         ),
       ],
     );
   }
 
+  Widget _takeFromPicker(String unit) {
+    final String noAreasText;
+    if (itemId == null) {
+      noAreasText = 'pick an item first';
+    } else {
+      noAreasText = 'this item isn\'t stocked anywhere yet';
+    }
+
+    return _placePicker(
+      title: 'Take from',
+      areas: itemId == null ? [] : stockedAreas,
+      spotsOf: stockedSpotsIn,
+      area: fromArea,
+      spot: fromSpot,
+      qtyHint: (spot) => '  (${itemStock[spot.id]?.qty ?? 0} $unit)',
+      noAreas: noAreasText,
+      onArea: (area) => setState(() {
+        fromArea = area;
+        // If the item sits in only one spot of that area, pick it straight away.
+        final stockedSpots = area == null ? <Loc>[] : stockedSpotsIn(area);
+        fromSpot = stockedSpots.length == 1 ? stockedSpots.first : null;
+      }),
+      onSpot: (spot) => setState(() {
+        fromSpot = spot;
+      }),
+    );
+  }
+
+  Widget _destinationPicker(String unit) {
+    return _placePicker(
+      title: _destinationTitle,
+      areas: allAreas,
+      spotsOf: spotsIn,
+      area: toArea,
+      spot: toSpot,
+      qtyHint: _currentCountHint(unit),
+      noAreas: 'add a site, a ${_StorageWords.area} and a ${_StorageWords.spot} under Places first',
+      onArea: (area) => setState(() {
+        toArea = area;
+        toSpot = null;
+      }),
+      onSpot: (spot) => setState(() {
+        toSpot = spot;
+      }),
+    );
+  }
+
+  Future<void> _onItemSelected(String? selectedItemId) async {
+    itemId = selectedItemId;
+    await _loadItemStock();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _applyContextLocation();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
+
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + bottom),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + keyboardHeight),
       child: FutureBuilder(
-        future: loading,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
+        future: loadingFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
             return const SizedBox(height: 240, child: Center(child: CircularProgressIndicator()));
           }
-          if (snap.hasError) return SizedBox(height: 240, child: Center(child: Text(friendlyError(snap.error!))));
-          final unit = items.where((i) => i.id == itemId).firstOrNull?.unit ?? '';
-          return SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Record a change', style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                SegmentedButton<String>(
-                  segments: [for (final e in kindLabels.entries) ButtonSegment(value: e.key, label: Text(e.value))],
-                  selected: {kind},
-                  onSelectionChanged: (s) => setState(() {
-                    kind = s.first;
-                    _applyContextLocation();
-                  }),
-                ),
-                const SizedBox(height: 16),
-                DropdownMenu<String>(
-                  key: ValueKey('item-$itemId'),
-                  expandedInsets: EdgeInsets.zero,
-                  label: const Text('Item'),
-                  leadingIcon: const Icon(Icons.inventory_2_outlined),
-                  enableFilter: true,
-                  requestFocusOnTap: true,
-                  menuHeight: 320,
-                  helperText: items.isEmpty ? 'No items yet. Add them on the Items tab.' : null,
-                  initialSelection: itemId,
-                  dropdownMenuEntries: [
-                    for (final i in items)
-                      DropdownMenuEntry(value: i.id, label: i.sku == null ? i.name : '${i.name} (${i.sku})'),
-                  ],
-                  onSelected: (id) async {
-                    itemId = id;
-                    await _loadItemStock();
-                    if (!mounted) return;
-                    setState(() {
-                      _applyContextLocation();
-                    });
-                  },
-                ),
-                const SizedBox(height: 16),
-                if (needsFrom) ...[
-                  _placePicker(
-                    title: 'Take from',
-                    areas: itemId == null ? [] : stockedAreas,
-                    spotsOf: stockedSpotsIn,
-                    area: fromArea,
-                    spot: fromSpot,
-                    qtyHint: (s) => '  (${itemStock[s.id]?.qty ?? 0} $unit)',
-                    noAreas: itemId == null ? 'pick an item first' : 'this item isn\'t stocked anywhere yet',
-                    onArea: (a) => setState(() {
-                      fromArea = a;
-                      final only = a == null ? <Loc>[] : stockedSpotsIn(a);
-                      fromSpot = only.length == 1 ? only.first : null;
-                    }),
-                    onSpot: (s) => setState(() {
-                      fromSpot = s;
-                    }),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (needsTo) ...[
-                  _placePicker(
-                    title: kind == 'adjust' ? 'Counted at' : (kind == 'move' ? 'Move to' : 'Put on'),
-                    areas: allAreas,
-                    spotsOf: spotsIn,
-                    area: toArea,
-                    spot: toSpot,
-                    qtyHint: kind == 'adjust' && itemStock.isNotEmpty
-                        ? (s) => '  (${itemStock[s.id]?.qty ?? 0} $unit now)'
-                        : null,
-                    noAreas: 'add a site, a ${L.area} and a ${L.spot} under Places first',
-                    onArea: (a) => setState(() {
-                      toArea = a;
-                      toSpot = null;
-                    }),
-                    onSpot: (s) => setState(() {
-                      toSpot = s;
-                    }),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                TextField(
-                  controller: qty,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: kind == 'adjust' ? 'Actual count in the ${L.spot}' : 'Quantity',
-                    helperText: needsFrom && fromSpot != null
-                        ? '${itemStock[fromSpot!.id]?.qty ?? 0} $unit available'
-                        : null,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: note,
-                  decoration: InputDecoration(
-                    labelText: kind == 'adjust' && !session.current!.canManage
-                        ? 'Why did the count change? (required)'
-                        : 'Note (optional)',
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: busy ? null : _submit,
-                  icon: busy
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.check),
-                  label: Text(kindLabels[kind]!),
-                ),
-              ],
-            ),
-          );
+
+          if (snapshot.hasError) {
+            return SizedBox(
+              height: 240,
+              child: Center(child: Text(friendlyError(snapshot.error!))),
+            );
+          }
+
+          return _buildForm(context);
         },
+      ),
+    );
+  }
+
+  Widget _buildForm(BuildContext context) {
+    final chosenItem = items.where((item) => item.id == itemId).firstOrNull;
+    final unit = chosenItem?.unit ?? '';
+
+    final isCounting = kind == 'adjust';
+    final noteRequired = isCounting && !session.current!.canManage;
+
+    final showsAvailable = needsFrom && fromSpot != null;
+    final String? availableText = showsAvailable
+        ? '${itemStock[fromSpot!.id]?.qty ?? 0} $unit available'
+        : null;
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Record a change', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          SegmentedButton<String>(
+            segments: [
+              for (final entry in kindLabels.entries)
+                ButtonSegment(value: entry.key, label: Text(entry.value)),
+            ],
+            selected: {kind},
+            onSelectionChanged: (selection) => setState(() {
+              kind = selection.first;
+              _applyContextLocation();
+            }),
+          ),
+          const SizedBox(height: 16),
+          DropdownMenu<String>(
+            key: ValueKey('item-$itemId'),
+            expandedInsets: EdgeInsets.zero,
+            label: const Text('Item'),
+            leadingIcon: const Icon(Icons.inventory_2_outlined),
+            enableFilter: true,
+            requestFocusOnTap: true,
+            menuHeight: 320,
+            helperText: items.isEmpty ? 'No items yet. Add them on the Items tab.' : null,
+            initialSelection: itemId,
+            dropdownMenuEntries: [
+              for (final item in items)
+                DropdownMenuEntry(
+                  value: item.id,
+                  label: item.sku == null ? item.name : '${item.name} (${item.sku})',
+                ),
+            ],
+            onSelected: _onItemSelected,
+          ),
+          const SizedBox(height: 16),
+          if (needsFrom) ...[_takeFromPicker(unit), const SizedBox(height: 16)],
+          if (needsTo) ...[_destinationPicker(unit), const SizedBox(height: 16)],
+          TextField(
+            controller: quantityController,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: isCounting ? 'Actual count in the ${_StorageWords.spot}' : 'Quantity',
+              helperText: availableText,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: noteController,
+            decoration: InputDecoration(
+              labelText: noteRequired ? 'Why did the count change? (required)' : 'Note (optional)',
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: isSaving ? null : _submit,
+            icon: isSaving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.check),
+            label: Text(kindLabels[kind]!),
+          ),
+        ],
       ),
     );
   }
