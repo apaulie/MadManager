@@ -9,90 +9,106 @@ import '../theme.dart';
 import '../widgets/actions.dart';
 import '../widgets/common.dart';
 
-final _locLink = RegExp(r'/l/([AP][0-9]+)\b');
+/// Matches the `/l/<id>` part of a printed label's link, capturing the area/spot id.
+final _locationLinkPattern = RegExp(r'/l/([AP][0-9]+)\b');
 
 /// Point the camera at a bin label → open that bin.
 class ScanScreen extends StatefulWidget {
   const ScanScreen({super.key});
+
   @override
   State<ScanScreen> createState() => _ScanScreenState();
 }
 
 class _ScanScreenState extends State<ScanScreen> {
-  bool handled = false;
+  /// Set once a label was recognised, so we only navigate once.
+  bool _hasNavigated = false;
 
-  void _onDetect(BarcodeCapture cap) {
-    if (handled) return;
-    for (final b in cap.barcodes) {
-      final m = _locLink.firstMatch(b.rawValue ?? '');
-      if (m != null) {
-        handled = true;
-        context.pushReplacement('/l/${m.group(1)}');
+  void _onDetect(BarcodeCapture capture) {
+    if (_hasNavigated) {
+      return;
+    }
+
+    for (final barcode in capture.barcodes) {
+      final match = _locationLinkPattern.firstMatch(barcode.rawValue ?? '');
+      if (match != null) {
+        _hasNavigated = true;
+        context.pushReplacement('/l/${match.group(1)}');
         return;
       }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Scan a bin label')),
-    body: Stack(
-      children: [
-        MobileScanner(
-          onDetect: _onDetect,
-          errorBuilder: (context, error) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                'Camera unavailable: ${error.errorCode.name}.\n'
-                'Allow camera access (the site must be served over HTTPS on phones).',
-                textAlign: TextAlign.center,
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Scan a bin label')),
+      body: Stack(
+        children: [
+          MobileScanner(
+            onDetect: _onDetect,
+            errorBuilder: (context, error) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Camera unavailable: ${error.errorCode.name}.\n'
+                  'Allow camera access (the site must be served over HTTPS on phones).',
+                  textAlign: TextAlign.center,
+                ),
               ),
             ),
           ),
-        ),
-        Center(
-          child: Container(
-            width: 240,
-            height: 240,
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.white, width: 3),
-              borderRadius: BorderRadius.circular(16),
+          Center(
+            child: Container(
+              width: 240,
+              height: 240,
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.white, width: 3),
+                borderRadius: BorderRadius.circular(16),
+              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 /// Owners/admins add teammates (who must have signed up first).
 class TeamScreen extends StatefulWidget {
   const TeamScreen({super.key});
+
   @override
   State<TeamScreen> createState() => _TeamScreenState();
 }
 
 class _TeamScreenState extends State<TeamScreen> {
-  late Future<List<Member>> members = Repo.members();
-  void reload() {
+  late Future<List<Member>> _membersFuture = Repo.members();
+
+  Membership get _currentMembership => session.current!;
+
+  /// Admins may assign any role; managers only User/Viewer.
+  List<String> get _assignableRoles {
+    if (_currentMembership.isAdmin) {
+      return ['user', 'viewer', 'manager', 'admin'];
+    }
+    return ['user', 'viewer'];
+  }
+
+  void _reload() {
     setState(() {
-      members = Repo.members();
+      _membersFuture = Repo.members();
     });
   }
 
-  Membership get me => session.current!;
+  Future<void> _addTeammate() async {
+    final emailController = TextEditingController();
+    var selectedRole = 'user';
 
-  /// Admins may assign any role; managers only User/Viewer.
-  List<String> get assignable => me.isAdmin ? ['user', 'viewer', 'manager', 'admin'] : ['user', 'viewer'];
-
-  Future<void> _add() async {
-    final email = TextEditingController();
-    var role = 'user';
-    final ok = await showDialog<bool>(
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, set) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
           title: const Text('Add teammate'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -102,78 +118,115 @@ class _TeamScreenState extends State<TeamScreen> {
                 'already on the team changes their role.',
               ),
               TextField(
-                controller: email,
+                controller: emailController,
                 decoration: const InputDecoration(labelText: 'Their email'),
               ),
               const SizedBox(height: 12),
               SegmentedButton<String>(
-                segments: [for (final r in assignable) ButtonSegment(value: r, label: Text(roleNames[r]!))],
-                selected: {role},
-                onSelectionChanged: (s) => set(() => role = s.first),
+                segments: [
+                  for (final role in _assignableRoles)
+                    ButtonSegment(value: role, label: Text(roleNames[role]!)),
+                ],
+                selected: {selectedRole},
+                onSelectionChanged: (selection) => setDialogState(() {
+                  selectedRole = selection.first;
+                }),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add')),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Add'),
+            ),
           ],
         ),
       ),
     );
-    if (ok != true) return;
+
+    if (confirmed != true) {
+      return;
+    }
+
     try {
-      await Repo.addMember(email.text, role);
-      reload();
+      await Repo.addMember(emailController.text, selectedRole);
+      _reload();
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (mounted) {
+        showError(context, e);
+      }
     }
   }
 
+  Widget _buildMemberCard(BuildContext context, Member member) {
+    final isMe = member.userId == session.user?.id;
+
+    return RowCard(
+      icon: member.role == 'admin' ? Icons.admin_panel_settings : Icons.person_outline,
+      title: member.email,
+      subtitle: isMe ? 'You' : null,
+      trailing: _RoleBadge(member.role),
+      actions: memberActions(context, member, onChanged: _reload),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Team')),
-    body: Loader<List<Member>>(
-      future: members,
-      onRefresh: () async => reload(),
-      builder: (context, ms) => ListView(
-        padding: const EdgeInsets.only(bottom: 110),
-        children: [
-          SectionHeader(
-            'People (${ms.length})',
-            trailing: me.canManage ? AddButton(tooltip: 'Add person', icon: Icons.person_add, onPressed: _add) : null,
-          ),
-          for (final m in ms)
-            RowCard(
-              icon: m.role == 'admin' ? Icons.admin_panel_settings : Icons.person_outline,
-              title: m.email,
-              subtitle: m.userId == session.user?.id ? 'You' : null,
-              trailing: _RoleBadge(m.role),
-              actions: memberActions(context, m, onChanged: reload),
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Team')),
+      body: Loader<List<Member>>(
+        future: _membersFuture,
+        onRefresh: () async => _reload(),
+        builder: (context, members) => ListView(
+          padding: const EdgeInsets.only(bottom: 110),
+          children: [
+            SectionHeader(
+              'People (${members.length})',
+              trailing: _currentMembership.canManage
+                  ? AddButton(
+                      tooltip: 'Add person',
+                      icon: Icons.person_add,
+                      onPressed: _addTeammate,
+                    )
+                  : null,
             ),
-        ],
+            for (final member in members) _buildMemberCard(context, member),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _RoleBadge extends StatelessWidget {
   const _RoleBadge(this.role);
+
   final String role;
+
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    final (bg, fg) = switch (role) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    final (backgroundColor, textColor) = switch (role) {
       'admin' => (MM.ink, Colors.white),
-      'manager' => (s.primary, s.onPrimary),
+      'manager' => (colorScheme.primary, colorScheme.onPrimary),
       'user' => (MM.safety, MM.ink),
-      _ => (s.outlineVariant, s.onSurface),
+      _ => (colorScheme.outlineVariant, colorScheme.onSurface),
     };
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(8),
+      ),
       child: Text(
         roleNames[role] ?? role,
-        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: fg),
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: textColor),
       ),
     );
   }

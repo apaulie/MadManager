@@ -15,44 +15,85 @@ import 'org_screens.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int tab = 0;
+  int _selectedTabIndex = 0;
 
   // Rebuild when the session changes (e.g. opening another organization).
   // Without this the page kept showing the old business.
-  void _onSession() {
-    if (mounted) setState(() {});
+  void _onSessionChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
   void initState() {
     super.initState();
-    session.addListener(_onSession);
+    session.addListener(_onSessionChanged);
   }
 
   @override
   void dispose() {
-    session.removeListener(_onSession);
+    session.removeListener(_onSessionChanged);
     super.dispose();
+  }
+
+  Future<void> _onMenuChoice(String choice, Membership membership) async {
+    switch (choice) {
+      case 'contacts':
+        context.push('/contacts');
+
+      case 'orginfo':
+        context.push('/org/${membership.orgId}');
+
+      case 'orgs':
+        context.push('/orgs');
+
+      case 'team':
+        context.push('/team');
+
+      case 'newbiz':
+        if (context.mounted) {
+          await _newBusiness(context);
+        }
+
+      case 'labels':
+        if (context.mounted) {
+          await _editLabels(context);
+        }
+
+      case 'out':
+        await supa.auth.signOut();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (session.current == null) return const Scaffold(); // signing out: router moves on next frame
-    final m = session.current!;
+    // Signing out: the router moves on next frame.
+    if (session.current == null) {
+      return const Scaffold();
+    }
+
+    final membership = session.current!;
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(m.orgName),
+            Text(membership.orgName),
             Text(
-              '${m.roleName} · ${session.user?.email ?? ''}',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70),
+              '${membership.roleName} · ${session.user?.email ?? ''}',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white70,
+              ),
             ),
           ],
         ),
@@ -65,44 +106,45 @@ class _HomeScreenState extends State<HomeScreen> {
           PopupMenuButton<String>(
             tooltip: 'Menu',
             icon: const Icon(Icons.menu),
-            onSelected: (v) async {
-              if (v == 'contacts') context.push('/contacts');
-              if (v == 'orginfo') context.push('/org/${m.orgId}');
-              if (v == 'orgs') context.push('/orgs');
-              if (v == 'team') context.push('/team');
-              if (v == 'newbiz' && context.mounted) await _newBusiness(context);
-              if (v == 'labels' && context.mounted) await _editLabels(context);
-              if (v == 'out') await supa.auth.signOut();
-            },
+            onSelected: (choice) => _onMenuChoice(choice, membership),
             itemBuilder: (_) => [
               _menuItem('contacts', Icons.contact_phone_outlined, 'Contacts'),
-              if (m.isAdmin) _menuItem('orginfo', Icons.business, 'Organization info'),
+              if (membership.isAdmin) _menuItem('orginfo', Icons.business, 'Organization info'),
               if (showOrgsPage) _menuItem('orgs', Icons.domain, orgsPageTitle),
               _menuItem('team', Icons.groups_outlined, 'Team'),
-              if (m.canManage) _menuItem('labels', Icons.label_outline, 'Storage names'),
-              if (session.isPlatformAdmin) _menuItem('newbiz', Icons.add_business_outlined, 'New business (vendor)'),
+              if (membership.canManage) _menuItem('labels', Icons.label_outline, 'Storage names'),
+              if (session.isPlatformAdmin)
+                _menuItem('newbiz', Icons.add_business_outlined, 'New business (vendor)'),
               const PopupMenuDivider(),
               _menuItem('out', Icons.logout, 'Sign out'),
             ],
           ),
         ],
       ),
-      // keyed by org so switching orgs rebuilds every tab
+      // Keyed by org so switching orgs rebuilds every tab.
       body: KeyedSubtree(
-        key: ValueKey(m.orgId),
-        child: IndexedStack(index: tab, children: const [FindTab(), PlacesTab(), ItemsTab(), ActivityTab()]),
+        key: ValueKey(membership.orgId),
+        child: IndexedStack(
+          index: _selectedTabIndex,
+          children: const [
+            FindTab(),
+            PlacesTab(),
+            ItemsTab(),
+            ActivityTab(),
+          ],
+        ),
       ),
-      floatingActionButton: !m.canWrite
-          ? null
-          : FloatingActionButton.extended(
+      floatingActionButton: membership.canWrite
+          ? FloatingActionButton.extended(
               onPressed: () => showMovementSheet(context),
               icon: const Icon(Icons.swap_vert),
               label: const Text('Record'),
-            ),
+            )
+          : null,
       bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() {
-          tab = i;
+        selectedIndex: _selectedTabIndex,
+        onDestinationSelected: (index) => setState(() {
+          _selectedTabIndex = index;
         }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.search), label: 'Find'),
@@ -115,22 +157,24 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-PopupMenuItem<String> _menuItem(String value, IconData icon, String text) => PopupMenuItem(
-  value: value,
-  height: 54,
-  child: Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(icon, size: 24),
-      const SizedBox(width: 14),
-      Flexible(child: Text(text)),
-    ],
-  ),
-);
+PopupMenuItem<String> _menuItem(String value, IconData icon, String text) {
+  return PopupMenuItem(
+    value: value,
+    height: 54,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 24),
+        const SizedBox(width: 14),
+        Flexible(child: Text(text)),
+      ],
+    ),
+  );
+}
 
 /// Vendor: create another business (name + its admin).
 Future<void> _newBusiness(BuildContext context) async {
-  final v = await promptFields(
+  final values = await promptFields(
     context,
     title: 'New business',
     fields: ['Business name', "Admin's email"],
@@ -138,33 +182,54 @@ Future<void> _newBusiness(BuildContext context) async {
     hints: {"Admin's email": 'Blank = you. They must have signed up first.'},
     submit: 'Create',
   );
-  if (v == null) return;
+  if (values == null) {
+    return;
+  }
+
   try {
-    final id = await Repo.createOrg(v['Business name']!, adminEmail: v["Admin's email"]);
-    final mine = session.memberships.where((x) => x.orgId == id);
-    if (mine.isNotEmpty) session.switchTo(mine.first);
-    if (context.mounted) toast(context, 'Created ${v['Business name']} ($id)');
+    final newOrgId = await Repo.createOrg(
+      values['Business name']!,
+      adminEmail: values["Admin's email"],
+    );
+
+    final newMembership = session.memberships.where(
+      (membership) => membership.orgId == newOrgId,
+    );
+    if (newMembership.isNotEmpty) {
+      session.switchTo(newMembership.first);
+    }
+
+    if (context.mounted) {
+      toast(context, 'Created ${values['Business name']} ($newOrgId)');
+    }
   } catch (e) {
-    if (context.mounted) showError(context, e);
+    if (context.mounted) {
+      showError(context, e);
+    }
   }
 }
 
 /// Managers/admins choose what their business calls the two storage levels.
 Future<void> _editLabels(BuildContext context) async {
-  final m = session.current!;
-  final c = {
-    'area': TextEditingController(text: m.areaLabel),
-    'areas': TextEditingController(text: m.areasLabel),
-    'spot': TextEditingController(text: m.spotLabel),
-    'spots': TextEditingController(text: m.spotsLabel),
+  final membership = session.current!;
+
+  final controllers = {
+    'area': TextEditingController(text: membership.areaLabel),
+    'areas': TextEditingController(text: membership.areasLabel),
+    'spot': TextEditingController(text: membership.spotLabel),
+    'spots': TextEditingController(text: membership.spotsLabel),
   };
-  Widget field(String k, String label) => TextField(
-    controller: c[k],
-    decoration: InputDecoration(labelText: label),
-  );
-  final ok = await showDialog<bool>(
+
+  Widget labelField(String key, String label) {
+    return TextField(
+      controller: controllers[key],
+      decoration: InputDecoration(labelText: label),
+    );
+  }
+
+  final saved = await showDialog<bool>(
     context: context,
-    builder: (d) => AlertDialog(
+    builder: (dialogContext) => AlertDialog(
       title: const Text('Storage names'),
       content: SingleChildScrollView(
         child: Column(
@@ -178,102 +243,175 @@ Future<void> _editLabels(BuildContext context) async {
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: field('area', 'Area (one)')),
+                Expanded(child: labelField('area', 'Area (one)')),
                 const SizedBox(width: 12),
-                Expanded(child: field('areas', 'Areas (many)')),
+                Expanded(child: labelField('areas', 'Areas (many)')),
               ],
             ),
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: field('spot', 'Spot (one)')),
+                Expanded(child: labelField('spot', 'Spot (one)')),
                 const SizedBox(width: 12),
-                Expanded(child: field('spots', 'Spots (many)')),
+                Expanded(child: labelField('spots', 'Spots (many)')),
               ],
             ),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Save')),
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('Save'),
+        ),
       ],
     ),
   );
-  if (ok != true) return;
-  if (c.values.any((x) => x.text.trim().isEmpty)) {
-    if (context.mounted) toast(context, 'All four names are needed');
+
+  if (saved != true) {
     return;
   }
+
+  final anyBlank = controllers.values.any((controller) => controller.text.trim().isEmpty);
+  if (anyBlank) {
+    if (context.mounted) {
+      toast(context, 'All four names are needed');
+    }
+    return;
+  }
+
   try {
     await Repo.updateLabels(
-      area: c['area']!.text,
-      areas: c['areas']!.text,
-      spot: c['spot']!.text,
-      spots: c['spots']!.text,
+      area: controllers['area']!.text,
+      areas: controllers['areas']!.text,
+      spot: controllers['spot']!.text,
+      spots: controllers['spots']!.text,
     );
   } catch (e) {
-    if (context.mounted) showError(context, e);
+    if (context.mounted) {
+      showError(context, e);
+    }
   }
 }
 
 // ------------------------------------------------------------------ Find: "where is X?"
+
 class FindTab extends StatefulWidget {
   const FindTab({super.key});
+
   @override
   State<FindTab> createState() => _FindTabState();
 }
 
 class _FindTabState extends State<FindTab> with ReloadOnChange {
-  late Future<List<ItemSummary>> items = Repo.itemSummaries();
+  late Future<List<ItemSummary>> _summariesFuture = Repo.itemSummaries();
 
   @override
   void reload() {
     setState(() {
-      items = Repo.itemSummaries();
+      _summariesFuture = Repo.itemSummaries();
     });
   }
 
-  Future<Iterable<Widget>> _suggestions(BuildContext _, SearchController c) async {
-    final q = c.text.trim();
-    final r = await Future.wait([Repo.itemSummaries(query: q, limit: 8), Repo.searchLocations(q)]);
-    final found = r[0] as List<ItemSummary>;
-    final places = r[1] as List<Loc>;
-    void open(String path) {
-      c.closeView('');
+  Future<Iterable<Widget>> _suggestions(
+    BuildContext _,
+    SearchController searchController,
+  ) async {
+    final searchText = searchController.text.trim();
+
+    final results = await Future.wait([
+      Repo.itemSummaries(query: searchText, limit: 8),
+      Repo.searchLocations(searchText),
+    ]);
+    final matchingItems = results[0] as List<ItemSummary>;
+    final matchingPlaces = results[1] as List<Loc>;
+
+    void openPage(String path) {
+      searchController.closeView('');
       context.push(path);
     }
 
-    if (found.isEmpty && places.isEmpty) {
-      return [ListTile(title: Text(q.isEmpty ? 'Start typing an item, SKU or bin code' : 'Nothing matches "$q"'))];
+    if (matchingItems.isEmpty && matchingPlaces.isEmpty) {
+      final String message;
+      if (searchText.isEmpty) {
+        message = 'Start typing an item, SKU or bin code';
+      } else {
+        message = 'Nothing matches "$searchText"';
+      }
+      return [ListTile(title: Text(message))];
     }
+
     return [
-      if (found.isNotEmpty) const SectionHeader('Matching items'),
-      for (final i in found)
+      if (matchingItems.isNotEmpty) const SectionHeader('Matching items'),
+      for (final summary in matchingItems)
         ListTile(
           leading: const Icon(Icons.inventory_2_outlined, size: 28),
-          title: Text(i.name),
+          title: Text(summary.name),
           subtitle: Text(
-            i.locations.isEmpty ? 'Not stocked anywhere' : i.locations.map((l) => l.path).join('  ·  '),
+            _placesText(summary),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-          trailing: QtyBadge(i.totalQty, i.unit, low: i.isLow),
-          onTap: () => open('/item/${i.itemId}'),
+          trailing: QtyBadge(summary.totalQty, summary.unit, low: summary.isLow),
+          onTap: () => openPage('/item/${summary.itemId}'),
         ),
-      if (places.isNotEmpty) const SectionHeader('Matching places'),
-      for (final l in places)
+      if (matchingPlaces.isNotEmpty) const SectionHeader('Matching places'),
+      for (final place in matchingPlaces)
         ListTile(
-          leading: Icon(l.isArea ? Icons.grid_view : Icons.shelves, size: 28),
-          title: Text(l.label),
-          subtitle: Text(l.fullPath),
-          onTap: () => open('/l/${l.id}'),
+          leading: Icon(place.isArea ? Icons.grid_view : Icons.shelves, size: 28),
+          title: Text(place.label),
+          subtitle: Text(place.fullPath),
+          onTap: () => openPage('/l/${place.id}'),
         ),
     ];
   }
 
+  /// "Aisle B › Shelf 3  ·  Back room › Bin 1", or a note that it isn't stocked.
+  String _placesText(ItemSummary summary) {
+    if (summary.locations.isEmpty) {
+      return 'Not stocked anywhere';
+    }
+    return summary.locations.map((location) => location.path).join('  ·  ');
+  }
+
+  Widget _buildSummaryCard(BuildContext context, ItemSummary summary) {
+    final isStocked = summary.locations.isNotEmpty;
+
+    return RowCard(
+      icon: Icons.inventory_2_outlined,
+      iconColor: summary.isLow ? MM.remove : null,
+      title: summary.name,
+      titleWidget: Row(
+        children: [
+          Flexible(
+            child: Text(
+              summary.name,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                height: 1.2,
+              ),
+            ),
+          ),
+          if (summary.isLow) const LowTag(),
+        ],
+      ),
+      subtitle: isStocked ? null : 'Not stocked anywhere',
+      body: isStocked ? _WhereLines(summary) : null,
+      trailing: QtyBadge(summary.totalQty, summary.unit, low: summary.isLow),
+      actions: itemActions(context, id: summary.itemId, name: summary.name),
+      onTap: () => context.push('/item/${summary.itemId}'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final spotWord = session.current!.spotLabel.toLowerCase();
+
     return Column(
       children: [
         Padding(
@@ -289,37 +427,18 @@ class _FindTabState extends State<FindTab> with ReloadOnChange {
         ),
         Expanded(
           child: Loader<List<ItemSummary>>(
-            future: items,
+            future: _summariesFuture,
             onRefresh: () async => reload(),
-            isEmpty: (r) => r.isEmpty,
+            isEmpty: (summaries) => summaries.isEmpty,
             empty: EmptyState(
               Icons.inventory_2_outlined,
-              'No items yet. Add them on the Items tab, then tap Record → Add to put them in a ${session.current!.spotLabel.toLowerCase()}.',
+              'No items yet. Add them on the Items tab, '
+              'then tap Record → Add to put them in a $spotWord.',
             ),
-            builder: (context, r) => ListView.builder(
+            builder: (context, summaries) => ListView.builder(
               padding: const EdgeInsets.only(top: 4, bottom: 110),
-              itemCount: r.length,
-              itemBuilder: (_, i) => RowCard(
-                icon: Icons.inventory_2_outlined,
-                iconColor: r[i].isLow ? MM.remove : null,
-                title: r[i].name,
-                titleWidget: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        r[i].name,
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, height: 1.2),
-                      ),
-                    ),
-                    if (r[i].isLow) const LowTag(),
-                  ],
-                ),
-                subtitle: r[i].locations.isEmpty ? 'Not stocked anywhere' : null,
-                body: r[i].locations.isEmpty ? null : _WhereLines(r[i]),
-                trailing: QtyBadge(r[i].totalQty, r[i].unit, low: r[i].isLow),
-                actions: itemActions(context, id: r[i].itemId, name: r[i].name),
-                onTap: () => context.push('/item/${r[i].itemId}'),
-              ),
+              itemCount: summaries.length,
+              itemBuilder: (_, i) => _buildSummaryCard(context, summaries[i]),
             ),
           ),
         ),
@@ -331,27 +450,30 @@ class _FindTabState extends State<FindTab> with ReloadOnChange {
 /// One line per place an item sits: "Warehouse › Aisle B › Shelf 3 — 3 ea".
 class _WhereLines extends StatelessWidget {
   const _WhereLines(this.item);
+
   final ItemSummary item;
+
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final mutedColor = Theme.of(context).colorScheme.onSurfaceVariant;
+
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final l in item.locations)
+          for (final location in item.locations)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text.rich(
                 TextSpan(
                   children: [
                     TextSpan(
-                      text: l.path,
-                      style: TextStyle(color: muted, fontWeight: FontWeight.w600),
+                      text: location.path,
+                      style: TextStyle(color: mutedColor, fontWeight: FontWeight.w600),
                     ),
                     TextSpan(
-                      text: ' — ${l.qty} ${item.unit}',
+                      text: ' — ${location.qty} ${item.unit}',
                       style: const TextStyle(fontWeight: FontWeight.w900),
                     ),
                   ],
@@ -366,71 +488,97 @@ class _WhereLines extends StatelessWidget {
 }
 
 // ------------------------------------------------------------------ Places: sites
+
 class PlacesTab extends StatefulWidget {
   const PlacesTab({super.key});
+
   @override
   State<PlacesTab> createState() => _PlacesTabState();
 }
 
 class _PlacesTabState extends State<PlacesTab> with ReloadOnChange {
-  late Future<List<Site>> sites = Repo.sites();
+  late Future<List<Site>> _sitesFuture = Repo.sites();
 
   @override
   void reload() {
     setState(() {
-      sites = Repo.sites();
+      _sitesFuture = Repo.sites();
     });
   }
 
-  Future<void> _add() async {
-    final v = await promptFields(
+  Future<void> _addSite() async {
+    final values = await promptFields(
       context,
       title: 'New site',
       fields: ['Name', 'Address', 'Site manager', 'Manager phone'],
       required: {'Name'},
-      hints: {'Name': 'e.g. Main Shop, Warehouse', 'Site manager': 'Who to call about this site'},
+      hints: {
+        'Name': 'e.g. Main Shop, Warehouse',
+        'Site manager': 'Who to call about this site',
+      },
     );
-    if (v == null) return;
-    try {
-      await Repo.createSite(v['Name']!, v['Address'], contactName: v['Site manager'], contactPhone: v['Manager phone']);
-      if (mounted) toast(context, 'Site added');
-    } catch (e) {
-      if (mounted) showError(context, e);
+    if (values == null) {
+      return;
     }
+
+    try {
+      await Repo.createSite(
+        values['Name']!,
+        values['Address'],
+        contactName: values['Site manager'],
+        contactPhone: values['Manager phone'],
+      );
+      if (mounted) {
+        toast(context, 'Site added');
+      }
+    } catch (e) {
+      if (mounted) {
+        showError(context, e);
+      }
+    }
+  }
+
+  String _siteSubtitle(Site site) {
+    return [
+      site.id,
+      if (site.address != null) site.address!,
+      if (site.contactName != null) 'mgr ${site.contactName}',
+    ].join('  ·  ');
   }
 
   @override
   Widget build(BuildContext context) {
-    final m = session.current!;
+    final membership = session.current!;
+    final areasWord = membership.areasLabel.toLowerCase();
+    final spotsWord = membership.spotsLabel.toLowerCase();
+
     return Loader<List<Site>>(
-      future: sites,
+      future: _sitesFuture,
       onRefresh: () async => reload(),
-      builder: (context, s) => ListView(
+      builder: (context, sites) => ListView(
         padding: const EdgeInsets.only(bottom: 110),
         children: [
           SectionHeader(
-            'Sites (${s.length})',
-            trailing: m.canManage ? AddButton(tooltip: 'Add site', onPressed: _add) : null,
+            'Sites (${sites.length})',
+            trailing: membership.canManage
+                ? AddButton(tooltip: 'Add site', onPressed: _addSite)
+                : null,
           ),
-          for (final site in s)
+          for (final site in sites)
             RowCard(
               icon: Icons.warehouse_outlined,
               title: site.name,
-              subtitle: [
-                site.id,
-                if (site.address != null) site.address!,
-                if (site.contactName != null) 'mgr ${site.contactName}',
-              ].join('  ·  '),
+              subtitle: _siteSubtitle(site),
               actions: siteActions(context, site),
               onTap: () => context.push('/site/${site.id}'),
             ),
-          if (s.isEmpty)
+          if (sites.isEmpty)
             Padding(
               padding: const EdgeInsets.all(32),
               child: EmptyState(
                 Icons.add_business_outlined,
-                'Add your buildings first, e.g. "Main Shop" and "Warehouse". Then add ${m.areasLabel.toLowerCase()} '
-                'inside them, and ${m.spotsLabel.toLowerCase()} inside those.',
+                'Add your buildings first, e.g. "Main Shop" and "Warehouse". Then add $areasWord '
+                'inside them, and $spotsWord inside those.',
               ),
             ),
         ],
@@ -440,49 +588,83 @@ class _PlacesTabState extends State<PlacesTab> with ReloadOnChange {
 }
 
 // ------------------------------------------------------------------ Items catalogue
+
 class ItemsTab extends StatefulWidget {
   const ItemsTab({super.key});
+
   @override
   State<ItemsTab> createState() => _ItemsTabState();
 }
 
 class _ItemsTabState extends State<ItemsTab> with ReloadOnChange {
-  final q = TextEditingController();
-  Timer? _typing;
-  late Future<List<Item>> items = Repo.items();
+  final _searchController = TextEditingController();
+
+  /// Waits for a pause in typing before searching; null until the first keystroke.
+  Timer? _searchDebounceTimer;
+
+  late Future<List<Item>> _itemsFuture = Repo.items();
 
   @override
   void reload() {
     setState(() {
-      items = Repo.items(query: q.text);
+      _itemsFuture = Repo.items(query: _searchController.text);
     });
   }
 
-  Future<void> _add() async {
-    final v = await promptFields(
+  void _onSearchChanged(String _) {
+    _searchDebounceTimer?.cancel();
+    _searchDebounceTimer = Timer(const Duration(milliseconds: 300), reload);
+  }
+
+  Future<void> _addItem() async {
+    final values = await promptFields(
       context,
       title: 'New item',
       fields: ['Name', 'SKU / code', 'Unit', 'Reorder at', 'Description'],
       required: {'Name'},
       numeric: {'Reorder at'},
-      hints: {'Unit': 'ea, case, box, lb…', 'Reorder at': 'Warn when total falls to this'},
+      hints: {
+        'Unit': 'ea, case, box, lb…',
+        'Reorder at': 'Warn when total falls to this',
+      },
     );
-    if (v == null) return;
+    if (values == null) {
+      return;
+    }
+
     try {
-      final item = await Repo.createItem(
-        name: v['Name']!,
-        sku: v['SKU / code'],
-        unit: v['Unit']!,
-        description: v['Description'],
-        reorderPoint: int.tryParse(v['Reorder at']!),
+      final newItem = await Repo.createItem(
+        name: values['Name']!,
+        sku: values['SKU / code'],
+        unit: values['Unit']!,
+        description: values['Description'],
+        reorderPoint: int.tryParse(values['Reorder at']!),
       );
       if (mounted) {
         toast(context, 'Item added');
-        context.push('/item/${item.id}');
+        context.push('/item/${newItem.id}');
       }
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (mounted) {
+        showError(context, e);
+      }
     }
+  }
+
+  Widget _buildItemCard(BuildContext context, Item item) {
+    final subtitle = [
+      item.id,
+      if (item.sku != null) 'SKU ${item.sku}',
+      item.unit,
+    ].join('  ·  ');
+
+    return RowCard(
+      icon: Icons.inventory_2_outlined,
+      title: item.name,
+      subtitle: subtitle,
+      actions: itemActions(context, id: item.id, name: item.name),
+      onTap: () => context.push('/item/${item.id}'),
+    );
   }
 
   @override
@@ -495,38 +677,32 @@ class _ItemsTabState extends State<ItemsTab> with ReloadOnChange {
             children: [
               Expanded(
                 child: SearchBar(
-                  controller: q,
+                  controller: _searchController,
                   hintText: 'Search catalogue',
                   leading: const Icon(Icons.search, size: 28),
-                  onChanged: (_) {
-                    _typing?.cancel();
-                    _typing = Timer(const Duration(milliseconds: 300), reload);
-                  },
+                  onChanged: _onSearchChanged,
                 ),
               ),
               if (session.current!.canWrite) ...[
                 const SizedBox(width: 10),
-                AddButton(tooltip: 'New item', onPressed: _add),
+                AddButton(tooltip: 'New item', onPressed: _addItem),
               ],
             ],
           ),
         ),
         Expanded(
           child: Loader<List<Item>>(
-            future: items,
+            future: _itemsFuture,
             onRefresh: () async => reload(),
-            isEmpty: (i) => i.isEmpty,
-            empty: const EmptyState(Icons.inventory_2_outlined, 'No items yet. Tap + to add what you store.'),
+            isEmpty: (items) => items.isEmpty,
+            empty: const EmptyState(
+              Icons.inventory_2_outlined,
+              'No items yet. Tap + to add what you store.',
+            ),
             builder: (context, items) => ListView.builder(
               padding: const EdgeInsets.only(top: 4, bottom: 110),
               itemCount: items.length,
-              itemBuilder: (_, i) => RowCard(
-                icon: Icons.inventory_2_outlined,
-                title: items[i].name,
-                subtitle: [items[i].id, if (items[i].sku != null) 'SKU ${items[i].sku}', items[i].unit].join('  ·  '),
-                actions: itemActions(context, id: items[i].id, name: items[i].name),
-                onTap: () => context.push('/item/${items[i].id}'),
-              ),
+              itemBuilder: (_, i) => _buildItemCard(context, items[i]),
             ),
           ),
         ),
@@ -536,35 +712,43 @@ class _ItemsTabState extends State<ItemsTab> with ReloadOnChange {
 }
 
 // ------------------------------------------------------------------ Activity log
+
 class ActivityTab extends StatefulWidget {
   const ActivityTab({super.key});
+
   @override
   State<ActivityTab> createState() => _ActivityTabState();
 }
 
 class _ActivityTabState extends State<ActivityTab> with ReloadOnChange {
-  late Future<List<MovementRow>> rows = Repo.movements();
+  late Future<List<MovementRow>> _movementsFuture = Repo.movements();
 
   @override
   void reload() {
     setState(() {
-      rows = Repo.movements();
+      _movementsFuture = Repo.movements();
     });
   }
 
   @override
-  Widget build(BuildContext context) => Loader<List<MovementRow>>(
-    future: rows,
-    onRefresh: () async => reload(),
-    isEmpty: (r) => r.isEmpty,
-    empty: const EmptyState(Icons.history, 'Every add, remove, move and count shows up here: who, what, when.'),
-    builder: (context, r) => MovementList(r),
-  );
+  Widget build(BuildContext context) {
+    return Loader<List<MovementRow>>(
+      future: _movementsFuture,
+      onRefresh: () async => reload(),
+      isEmpty: (movements) => movements.isEmpty,
+      empty: const EmptyState(
+        Icons.history,
+        'Every add, remove, move and count shows up here: who, what, when.',
+      ),
+      builder: (context, movements) => MovementList(movements),
+    );
+  }
 }
 
 /// History rows: color-coded by kind. No ⋮ menu: history can't be edited.
 class MovementList extends StatelessWidget {
   const MovementList(this.rows, {super.key, this.showItem = true, this.shrink = false});
+
   final List<MovementRow> rows;
   final bool showItem;
   final bool shrink;
@@ -576,26 +760,36 @@ class MovementList extends StatelessWidget {
     'adjust': Icons.fact_check,
   };
 
+  Widget _buildMovementCard(BuildContext context, MovementRow movement) {
+    final actorName = movement.actor?.split('@').first ?? 'unknown';
+    final title = showItem ? '${movement.itemName}  ·  ${movement.summary}' : movement.summary;
+    final canOpenItem = showItem && movement.itemId != null;
+
+    return RowCard(
+      icon: icons[movement.kind] ?? Icons.circle,
+      iconColor: MM.kind(movement.kind),
+      title: title,
+      subtitle: [
+        actorName,
+        ago(movement.at),
+        movement.id,
+        if (movement.note != null) '"${movement.note}"',
+      ].join('  ·  '),
+      onTap: canOpenItem ? () => context.push('/item/${movement.itemId}') : null,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => ListView.builder(
-    shrinkWrap: shrink,
-    physics: shrink ? const NeverScrollableScrollPhysics() : null,
-    padding: EdgeInsets.only(top: shrink ? 0 : 6, bottom: shrink ? 0 : 110),
-    itemCount: rows.length,
-    itemBuilder: (_, i) {
-      final m = rows[i];
-      return RowCard(
-        icon: icons[m.kind] ?? Icons.circle,
-        iconColor: MM.kind(m.kind),
-        title: showItem ? '${m.itemName}  ·  ${m.summary}' : m.summary,
-        subtitle: [
-          m.actor?.split('@').first ?? 'unknown',
-          ago(m.at),
-          m.id,
-          if (m.note != null) '"${m.note}"',
-        ].join('  ·  '),
-        onTap: showItem && m.itemId != null ? () => context.push('/item/${m.itemId}') : null,
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      shrinkWrap: shrink,
+      physics: shrink ? const NeverScrollableScrollPhysics() : null,
+      padding: EdgeInsets.only(
+        top: shrink ? 0 : 6,
+        bottom: shrink ? 0 : 110,
+      ),
+      itemCount: rows.length,
+      itemBuilder: (_, i) => _buildMovementCard(context, rows[i]),
+    );
+  }
 }
