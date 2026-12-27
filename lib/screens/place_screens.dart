@@ -40,10 +40,7 @@ Future<bool> _addLocation(BuildContext context, {required String siteId, Loc? pa
     title: title,
     fields: ['Name', 'Label code'],
     required: {'Name'},
-    hints: {
-      'Name': nameHint,
-      'Label code': 'Short code printed on the label, e.g. $exampleCode',
-    },
+    hints: {'Name': nameHint, 'Label code': 'Short code printed on the label, e.g. $exampleCode'},
   );
   if (values == null) {
     return false;
@@ -172,10 +169,7 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
 
   /// Banner with the site's name and address, then its manager's contact card if any.
   List<Widget> _siteHeader(Site site) {
-    final bannerText = [
-      site.name,
-      if (site.address != null) site.address!,
-    ].join('  ·  ');
+    final bannerText = [site.name, if (site.address != null) site.address!].join('  ·  ');
     final hasContact = site.contactName != null || site.contactPhone != null;
 
     return [
@@ -185,11 +179,7 @@ class _SiteScreenState extends State<SiteScreen> with ReloadOnChange {
           child: Column(
             children: [
               if (site.contactName != null)
-                ContactLine(
-                  icon: Icons.person,
-                  label: 'Site manager',
-                  value: site.contactName!,
-                ),
+                ContactLine(icon: Icons.person, label: 'Site manager', value: site.contactName!),
               if (site.contactPhone != null)
                 ContactLine(
                   icon: Icons.phone,
@@ -268,12 +258,7 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
     }
 
     Future<void> recordChange(String kind) {
-      return showMovementSheet(
-        context,
-        location: spot,
-        kind: kind,
-        itemId: row.itemId,
-      );
+      return showMovementSheet(context, location: spot, kind: kind, itemId: row.itemId);
     }
 
     return [
@@ -446,10 +431,7 @@ class _LocationScreenState extends State<LocationScreen> with ReloadOnChange {
             onPressed: () => printLocationLabels(context, [location], title: location.label),
             child: const Text('Print'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Done'),
-          ),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Done')),
         ],
       ),
     );
@@ -476,11 +458,7 @@ class _PathBanner extends StatelessWidget {
           Expanded(
             child: Text(
               path,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: MM.ink,
-              ),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: MM.ink),
             ),
           ),
           _IdChip(id, dark: true),
@@ -504,10 +482,7 @@ class _IdChip extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
+      decoration: BoxDecoration(color: backgroundColor, borderRadius: BorderRadius.circular(8)),
       child: Text(
         id,
         style: TextStyle(

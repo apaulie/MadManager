@@ -9,9 +9,7 @@ class SplashScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(child: CircularProgressIndicator()),
-    );
+    return const Scaffold(body: Center(child: CircularProgressIndicator()));
   }
 }
 
@@ -109,10 +107,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -126,10 +121,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _isBusy ? null : _submit,
-                child: Text(submitLabel),
-              ),
+              FilledButton(onPressed: _isBusy ? null : _submit, child: Text(submitLabel)),
               TextButton(
                 onPressed: () => setState(() {
                   _isCreatingAccount = !_isCreatingAccount;
@@ -169,10 +161,7 @@ class _SetupScreenState extends State<SetupScreen> {
     });
 
     try {
-      await Repo.createOrg(
-        _businessNameController.text,
-        adminEmail: _adminEmailController.text,
-      );
+      await Repo.createOrg(_businessNameController.text, adminEmail: _adminEmailController.text);
     } catch (e) {
       if (mounted) {
         showError(context, e);
@@ -224,7 +213,8 @@ class _SetupScreenState extends State<SetupScreen> {
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
                     labelText: "Admin's email",
-                    helperText: 'Leave blank to be the admin yourself. They must have signed up first.',
+                    helperText:
+                        'Leave blank to be the admin yourself. They must have signed up first.',
                     border: OutlineInputBorder(),
                   ),
                   onSubmitted: (_) => _createBusiness(),

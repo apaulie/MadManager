@@ -276,7 +276,11 @@ void main() {
     await tapTooltip(tester, 'Add site');
     await fillField(tester, 'Name *', 'Warehouse');
     await tapText(tester, 'Save');
-    await check(tester, find.text('Warehouse'), '#1 new site appears in Places without manual refresh');
+    await check(
+      tester,
+      find.text('Warehouse'),
+      '#1 new site appears in Places without manual refresh',
+    );
     await tapText(tester, 'Warehouse');
     await addLocation(tester, 'Add area', 'Aisle B', 'B');
     await check(tester, find.text('B · Aisle B'), 'new area appears on the site page');
@@ -306,7 +310,11 @@ void main() {
     // ---- find dropdown
     await tapText(tester, 'Where is… (item, SKU, bin code)');
     await tester.enterText(find.byType(TextField).last, 'fold');
-    await check(tester, find.text('MATCHING ITEMS'), '#2 Find search shows a dropdown of matching items');
+    await check(
+      tester,
+      find.text('MATCHING ITEMS'),
+      '#2 Find search shows a dropdown of matching items',
+    );
     await tester.enterText(find.byType(TextField).last, 'B-03');
     await check(tester, find.text('MATCHING PLACES'), '#2 Find dropdown also matches bin codes');
     await tester.tap(find.text('B-03 · Shelf 3').last);
@@ -334,7 +342,11 @@ void main() {
     await tapText(tester, 'Move');
     await chooseFromDropdown(tester, 'Item', 'Folding table');
     await chooseFromDropdown(tester, 'Area', 'B · Aisle B', index: 0); // Take from
-    await check(tester, find.text('5 ea available'), '#6 take-from auto-picks the only stocked spot and shows qty');
+    await check(
+      tester,
+      find.text('5 ea available'),
+      '#6 take-from auto-picks the only stocked spot and shows qty',
+    );
     await chooseFromDropdown(tester, 'Area', 'B · Aisle B', index: 1); // Move to
     await chooseFromDropdown(tester, 'Spot', 'B-04 · Shelf 4', index: 1);
     await fillField(tester, 'Quantity', '2');
@@ -439,7 +451,11 @@ void main() {
     await fillField(tester, 'Contact name', 'Pat Lead');
     await fillField(tester, 'Contact title', 'Operations manager');
     await fillField(tester, 'Contact phone', '555-0101');
-    await tester.scrollUntilVisible(find.text('Notes'), 300, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(
+      find.text('Notes'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     await fillField(tester, 'Notes', 'Gate code 1234 (admin note)');
     await saveScreenshot(tester, '11-org-info-form');
     await tapButton(tester, 'Save');
@@ -497,25 +513,40 @@ void main() {
     // ---- Manage organizations: only for admins of 2+ businesses; Open really switches
     await signInAs(tester, testEmail);
     await tapTooltip(tester, 'Menu');
-    checkAbsent(find.text('Manage organizations'), 'admin of one business: no Manage organizations');
+    checkAbsent(
+      find.text('Manage organizations'),
+      'admin of one business: no Manage organizations',
+    );
     await closeMenu(tester);
     await tester.pump(const Duration(milliseconds: 400));
     await Repo.createOrg('E2E second (auto-deleted)');
     await tester.pump(const Duration(seconds: 1));
     await openMenuEntry(tester, 'Manage organizations');
-    await check(tester, find.text('E2E second (auto-deleted)'), 'manage page lists the second business');
+    await check(
+      tester,
+      find.text('E2E second (auto-deleted)'),
+      'manage page lists the second business',
+    );
     await saveScreenshot(tester, '13-manage-orgs');
     await tester.tap(optionsOf('E2E second (auto-deleted)'));
     await tester.pump(const Duration(milliseconds: 500));
     await tapText(tester, 'Open');
     await check(tester, find.textContaining('Admin ·'), 'back on home after Open');
-    await check(tester, find.text('E2E second (auto-deleted)'), 'Open switches the app to that business');
+    await check(
+      tester,
+      find.text('E2E second (auto-deleted)'),
+      'Open switches the app to that business',
+    );
 
     // ---- non-admin in 2 businesses: same page, read-only "Switch organization"
     await Repo.addMember(staffEmail, 'viewer'); // into the second business (now open)
     await signInAs(tester, staffEmail); // staff = User in the first, Viewer in the second
     await openMenuEntry(tester, 'Switch organization');
-    await check(tester, find.text('Switch organization'), 'non-admin gets the read-only Switch organization page');
+    await check(
+      tester,
+      find.text('Switch organization'),
+      'non-admin gets the read-only Switch organization page',
+    );
     await pumpUntil(tester, optionsOf('E2E test (auto-deleted)'));
     await tester.tap(optionsOf('E2E test (auto-deleted)'));
     await tester.pump(const Duration(milliseconds: 500));
@@ -524,8 +555,16 @@ void main() {
     checkAbsent(find.text('Delete organization'), 'non-admin card menu has no Delete');
     await saveScreenshot(tester, '14-switch-org-nonadmin');
     await tapText(tester, 'Open');
-    await check(tester, find.textContaining('User ·'), 'switching changes business and role (now User)');
-    await check(tester, find.text('E2E test (auto-deleted)'), 'non-admin Open switches the business');
+    await check(
+      tester,
+      find.textContaining('User ·'),
+      'switching changes business and role (now User)',
+    );
+    await check(
+      tester,
+      find.text('E2E test (auto-deleted)'),
+      'non-admin Open switches the business',
+    );
 
     debugPrint('PROBLEMS: $problems');
     expect(problems, isEmpty);

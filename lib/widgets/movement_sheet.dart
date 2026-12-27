@@ -14,12 +14,7 @@ class _StorageWords {
   static String get spots => session.current!.spotsLabel.toLowerCase();
 }
 
-const kindLabels = {
-  'receive': 'Add',
-  'remove': 'Remove',
-  'move': 'Move',
-  'adjust': 'Count',
-};
+const kindLabels = {'receive': 'Add', 'remove': 'Remove', 'move': 'Move', 'adjust': 'Count'};
 
 /// Bottom sheet for every stock change. Pre-fill [item] and/or [location] from context
 /// (opened from a spot page → that spot and its area are preselected).
@@ -34,11 +29,8 @@ Future<bool> showMovementSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => _MovementSheet(
-      initialItemId: item?.id ?? itemId,
-      location: location,
-      kind: kind,
-    ),
+    builder: (_) =>
+        _MovementSheet(initialItemId: item?.id ?? itemId, location: location, kind: kind),
   );
   return recorded ?? false;
 }
@@ -455,10 +447,7 @@ class _MovementSheetState extends State<_MovementSheet> {
         future: loadingFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const SizedBox(
-              height: 240,
-              child: Center(child: CircularProgressIndicator()),
-            );
+            return const SizedBox(height: 240, child: Center(child: CircularProgressIndicator()));
           }
 
           if (snapshot.hasError) {
@@ -525,14 +514,8 @@ class _MovementSheetState extends State<_MovementSheet> {
             onSelected: _onItemSelected,
           ),
           const SizedBox(height: 16),
-          if (needsFrom) ...[
-            _takeFromPicker(unit),
-            const SizedBox(height: 16),
-          ],
-          if (needsTo) ...[
-            _destinationPicker(unit),
-            const SizedBox(height: 16),
-          ],
+          if (needsFrom) ...[_takeFromPicker(unit), const SizedBox(height: 16)],
+          if (needsTo) ...[_destinationPicker(unit), const SizedBox(height: 16)],
           TextField(
             controller: quantityController,
             keyboardType: TextInputType.number,

@@ -115,30 +115,13 @@ class _ItemScreenState extends State<ItemScreen> with ReloadOnChange {
     }
 
     Future<void> recordChange(String kind) {
-      return showMovementSheet(
-        context,
-        item: item,
-        kind: kind,
-        location: _locationStub(row),
-      );
+      return showMovementSheet(context, item: item, kind: kind, location: _locationStub(row));
     }
 
     return [
-      RowAction(
-        'Remove some',
-        Icons.remove_circle_outline,
-        () => recordChange('remove'),
-      ),
-      RowAction(
-        'Move elsewhere',
-        Icons.swap_horiz,
-        () => recordChange('move'),
-      ),
-      RowAction(
-        'Correct the count',
-        Icons.fact_check_outlined,
-        () => recordChange('adjust'),
-      ),
+      RowAction('Remove some', Icons.remove_circle_outline, () => recordChange('remove')),
+      RowAction('Move elsewhere', Icons.swap_horiz, () => recordChange('move')),
+      RowAction('Correct the count', Icons.fact_check_outlined, () => recordChange('adjust')),
     ];
   }
 
@@ -207,10 +190,7 @@ class _ItemScreenState extends State<ItemScreen> with ReloadOnChange {
         _TotalBanner(total: itemData.total, unit: item.unit, isLow: isLow),
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-          child: Text(
-            details,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
+          child: Text(details, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         ),
         if (item.description != null)
           Padding(
@@ -293,11 +273,7 @@ class _TotalBanner extends StatelessWidget {
           Expanded(
             child: Text(
               '$unit on hand$lowSuffix',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: textColor,
-              ),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: textColor),
             ),
           ),
         ],

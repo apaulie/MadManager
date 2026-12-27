@@ -53,9 +53,7 @@ Future<void> printLocationLabels(
         build: (_) => pw.GridView(
           crossAxisCount: 3,
           childAspectRatio: 1.05,
-          children: [
-            for (final location in locationsOnPage) _labelCell(location),
-          ],
+          children: [for (final location in locationsOnPage) _labelCell(location)],
         ),
       ),
     );
@@ -78,9 +76,7 @@ pw.Widget _labelCell(Loc location) {
   return pw.Container(
     margin: const pw.EdgeInsets.all(4),
     padding: const pw.EdgeInsets.all(6),
-    decoration: pw.BoxDecoration(
-      border: pw.Border.all(width: 0.5, color: PdfColors.grey500),
-    ),
+    decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.5, color: PdfColors.grey500)),
     child: pw.Column(
       children: [
         pw.Text(

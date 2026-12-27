@@ -185,10 +185,7 @@ class RowCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (trailing != null) ...[
-                const SizedBox(width: 8),
-                trailing!,
-              ],
+              if (trailing != null) ...[const SizedBox(width: 8), trailing!],
               if (actions.isNotEmpty) RowMenu(actions) else const SizedBox(width: 10),
             ],
           ),
@@ -314,10 +311,7 @@ class QtyBadge extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(22),
-      ),
+      decoration: BoxDecoration(color: backgroundColor, borderRadius: BorderRadius.circular(22)),
       child: Text.rich(
         TextSpan(
           children: [
@@ -346,10 +340,7 @@ class LowTag extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(left: 8),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: MM.remove,
-        borderRadius: BorderRadius.circular(6),
-      ),
+      decoration: BoxDecoration(color: MM.remove, borderRadius: BorderRadius.circular(6)),
       child: const Text(
         'LOW',
         style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900),
@@ -409,10 +400,7 @@ Future<bool> confirmDelete(
           child: const Text('Cancel'),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: errorColor,
-            foregroundColor: Colors.white,
-          ),
+          style: FilledButton.styleFrom(backgroundColor: errorColor, foregroundColor: Colors.white),
           onPressed: () => Navigator.pop(dialogContext, true),
           child: const Text('Delete'),
         ),
@@ -471,9 +459,7 @@ class Loader<T> extends StatelessWidget {
         final Widget content;
         if (dataIsEmpty) {
           content = ListView(
-            children: [
-              Padding(padding: const EdgeInsets.all(32), child: empty),
-            ],
+            children: [Padding(padding: const EdgeInsets.all(32), child: empty)],
           );
         } else {
           content = builder(context, data);
@@ -569,10 +555,7 @@ Future<T?> pickFrom<T>(
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
             ],
           );
         },
@@ -605,7 +588,8 @@ Future<Map<String, String>?> promptFields(
       return 'Required';
     }
 
-    final isBadNumber = numeric.contains(field) && trimmed.isNotEmpty && int.tryParse(trimmed) == null;
+    final isBadNumber =
+        numeric.contains(field) && trimmed.isNotEmpty && int.tryParse(trimmed) == null;
     if (isBadNumber) {
       return 'Whole number';
     }
@@ -645,10 +629,7 @@ Future<Map<String, String>?> promptFields(
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
           onPressed: () {
             if (formKey.currentState!.validate()) {

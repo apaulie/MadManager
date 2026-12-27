@@ -35,12 +35,7 @@ class Membership {
   String get roleName => roleNames[role] ?? role;
 }
 
-const roleNames = {
-  'admin': 'Admin',
-  'manager': 'Manager',
-  'user': 'User',
-  'viewer': 'Viewer',
-};
+const roleNames = {'admin': 'Admin', 'manager': 'Manager', 'user': 'User', 'viewer': 'Viewer'};
 
 /// Business details shared with everyone in the business.
 /// The nullable fields are null when the admin has not filled them in.
@@ -240,10 +235,7 @@ class MovementRow {
 }
 
 class Member {
-  Member.fromJson(Json json)
-    : userId = json['user_id'],
-      email = json['email'],
-      role = json['role'];
+  Member.fromJson(Json json) : userId = json['user_id'], email = json['email'], role = json['role'];
 
   final String userId;
   final String email;

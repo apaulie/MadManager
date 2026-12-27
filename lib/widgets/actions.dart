@@ -38,11 +38,7 @@ List<RowAction> siteActions(BuildContext context, Site site, {VoidCallback? onDe
   final spotsWord = _membership.spotsLabel.toLowerCase();
 
   return [
-    RowAction(
-      'Edit site',
-      Icons.edit,
-      () => _editSite(context, site),
-    ),
+    RowAction('Edit site', Icons.edit, () => _editSite(context, site)),
     RowAction(
       'Delete site',
       Icons.delete_outline,
@@ -102,11 +98,7 @@ Future<void> _deleteSite(
     return;
   }
 
-  final deleted = await _runAndReport(
-    context,
-    () => Repo.deleteSite(site.id),
-    'Site deleted',
-  );
+  final deleted = await _runAndReport(context, () => Repo.deleteSite(site.id), 'Site deleted');
   if (deleted) {
     onDeleted?.call();
   }
@@ -136,11 +128,7 @@ List<RowAction> locationActions(BuildContext context, Loc loc, {VoidCallback? on
       ),
     ],
     if (_membership.canManage) ...[
-      RowAction(
-        'Edit $levelWord',
-        Icons.edit,
-        () => _editLocation(context, loc, levelLabel),
-      ),
+      RowAction('Edit $levelWord', Icons.edit, () => _editLocation(context, loc, levelLabel)),
       RowAction(
         'Delete $levelWord',
         Icons.delete_outline,
@@ -185,11 +173,7 @@ Future<void> _deleteLocation(
     message = 'Only possible when it is empty. History is kept.';
   }
 
-  final confirmed = await confirmDelete(
-    context,
-    title: 'Delete ${loc.label}?',
-    message: message,
-  );
+  final confirmed = await confirmDelete(context, title: 'Delete ${loc.label}?', message: message);
   if (!confirmed || !context.mounted) {
     return;
   }
@@ -218,16 +202,8 @@ List<RowAction> itemActions(
 
   return [
     if (_membership.canWrite) ...[
-      RowAction(
-        'Record a change',
-        Icons.swap_vert,
-        () => showMovementSheet(context, itemId: id),
-      ),
-      RowAction(
-        'Edit item',
-        Icons.edit,
-        () => _editItem(context, id),
-      ),
+      RowAction('Record a change', Icons.swap_vert, () => showMovementSheet(context, itemId: id)),
+      RowAction('Edit item', Icons.edit, () => _editItem(context, id)),
     ],
     if (_membership.canManage)
       RowAction(
@@ -295,11 +271,7 @@ Future<void> _deleteItem(
     return;
   }
 
-  final deleted = await _runAndReport(
-    context,
-    () => Repo.deleteItem(itemId),
-    'Item deleted',
-  );
+  final deleted = await _runAndReport(context, () => Repo.deleteItem(itemId), 'Item deleted');
   if (deleted) {
     onDeleted?.call();
   }
@@ -364,11 +336,7 @@ Future<void> _changeRole(
   }
 }
 
-Future<void> _removeMember(
-  BuildContext context,
-  Member member,
-  VoidCallback onChanged,
-) async {
+Future<void> _removeMember(BuildContext context, Member member, VoidCallback onChanged) async {
   final confirmed = await confirmDelete(
     context,
     title: 'Remove ${member.email}?',

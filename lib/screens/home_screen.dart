@@ -126,12 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
         key: ValueKey(membership.orgId),
         child: IndexedStack(
           index: _selectedTabIndex,
-          children: const [
-            FindTab(),
-            PlacesTab(),
-            ItemsTab(),
-            ActivityTab(),
-          ],
+          children: const [FindTab(), PlacesTab(), ItemsTab(), ActivityTab()],
         ),
       ),
       floatingActionButton: membership.canWrite
@@ -192,9 +187,7 @@ Future<void> _newBusiness(BuildContext context) async {
       adminEmail: values["Admin's email"],
     );
 
-    final newMembership = session.memberships.where(
-      (membership) => membership.orgId == newOrgId,
-    );
+    final newMembership = session.memberships.where((membership) => membership.orgId == newOrgId);
     if (newMembership.isNotEmpty) {
       session.switchTo(newMembership.first);
     }
@@ -317,10 +310,7 @@ class _FindTabState extends State<FindTab> with ReloadOnChange {
     });
   }
 
-  Future<Iterable<Widget>> _suggestions(
-    BuildContext _,
-    SearchController searchController,
-  ) async {
+  Future<Iterable<Widget>> _suggestions(BuildContext _, SearchController searchController) async {
     final searchText = searchController.text.trim();
 
     final results = await Future.wait([
@@ -351,11 +341,7 @@ class _FindTabState extends State<FindTab> with ReloadOnChange {
         ListTile(
           leading: const Icon(Icons.inventory_2_outlined, size: 28),
           title: Text(summary.name),
-          subtitle: Text(
-            _placesText(summary),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
+          subtitle: Text(_placesText(summary), maxLines: 2, overflow: TextOverflow.ellipsis),
           trailing: QtyBadge(summary.totalQty, summary.unit, low: summary.isLow),
           onTap: () => openPage('/item/${summary.itemId}'),
         ),
@@ -390,11 +376,7 @@ class _FindTabState extends State<FindTab> with ReloadOnChange {
           Flexible(
             child: Text(
               summary.name,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                height: 1.2,
-              ),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, height: 1.2),
             ),
           ),
           if (summary.isLow) const LowTag(),
@@ -512,10 +494,7 @@ class _PlacesTabState extends State<PlacesTab> with ReloadOnChange {
       title: 'New site',
       fields: ['Name', 'Address', 'Site manager', 'Manager phone'],
       required: {'Name'},
-      hints: {
-        'Name': 'e.g. Main Shop, Warehouse',
-        'Site manager': 'Who to call about this site',
-      },
+      hints: {'Name': 'e.g. Main Shop, Warehouse', 'Site manager': 'Who to call about this site'},
     );
     if (values == null) {
       return;
@@ -623,10 +602,7 @@ class _ItemsTabState extends State<ItemsTab> with ReloadOnChange {
       fields: ['Name', 'SKU / code', 'Unit', 'Reorder at', 'Description'],
       required: {'Name'},
       numeric: {'Reorder at'},
-      hints: {
-        'Unit': 'ea, case, box, lb…',
-        'Reorder at': 'Warn when total falls to this',
-      },
+      hints: {'Unit': 'ea, case, box, lb…', 'Reorder at': 'Warn when total falls to this'},
     );
     if (values == null) {
       return;
@@ -652,11 +628,7 @@ class _ItemsTabState extends State<ItemsTab> with ReloadOnChange {
   }
 
   Widget _buildItemCard(BuildContext context, Item item) {
-    final subtitle = [
-      item.id,
-      if (item.sku != null) 'SKU ${item.sku}',
-      item.unit,
-    ].join('  ·  ');
+    final subtitle = [item.id, if (item.sku != null) 'SKU ${item.sku}', item.unit].join('  ·  ');
 
     return RowCard(
       icon: Icons.inventory_2_outlined,
@@ -784,10 +756,7 @@ class MovementList extends StatelessWidget {
     return ListView.builder(
       shrinkWrap: shrink,
       physics: shrink ? const NeverScrollableScrollPhysics() : null,
-      padding: EdgeInsets.only(
-        top: shrink ? 0 : 6,
-        bottom: shrink ? 0 : 110,
-      ),
+      padding: EdgeInsets.only(top: shrink ? 0 : 6, bottom: shrink ? 0 : 110),
       itemCount: rows.length,
       itemBuilder: (_, i) => _buildMovementCard(context, rows[i]),
     );

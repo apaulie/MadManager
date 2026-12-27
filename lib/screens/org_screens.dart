@@ -21,12 +21,7 @@ class ContactsScreen extends StatelessWidget {
   List<Widget> _businessLines(OrgInfo info) {
     return [
       if (info.phone != null)
-        ContactLine(
-          icon: Icons.phone,
-          label: 'Business phone',
-          value: info.phone!,
-          kind: 'tel',
-        ),
+        ContactLine(icon: Icons.phone, label: 'Business phone', value: info.phone!, kind: 'tel'),
       if (info.email != null)
         ContactLine(
           icon: Icons.mail_outline,
@@ -35,18 +30,9 @@ class ContactsScreen extends StatelessWidget {
           kind: 'mailto',
         ),
       if (info.address != null)
-        ContactLine(
-          icon: Icons.location_on_outlined,
-          label: 'Address',
-          value: info.address!,
-        ),
+        ContactLine(icon: Icons.location_on_outlined, label: 'Address', value: info.address!),
       if (info.website != null)
-        ContactLine(
-          icon: Icons.language,
-          label: 'Website',
-          value: info.website!,
-          kind: 'web',
-        ),
+        ContactLine(icon: Icons.language, label: 'Website', value: info.website!, kind: 'web'),
     ];
   }
 
@@ -88,11 +74,7 @@ class ContactsScreen extends StatelessWidget {
             ),
           ),
           if (site.contactName != null)
-            ContactLine(
-              icon: Icons.person,
-              label: 'Site manager',
-              value: site.contactName!,
-            ),
+            ContactLine(icon: Icons.person, label: 'Site manager', value: site.contactName!),
           if (site.contactPhone != null)
             ContactLine(
               icon: Icons.phone,
@@ -182,17 +164,12 @@ class _CardList extends StatelessWidget {
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(18),
-          child: Text(
-            empty,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
+          child: Text(empty, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         ),
       );
     }
 
-    return Card(
-      child: Column(children: children),
-    );
+    return Card(child: Column(children: children));
   }
 }
 
@@ -215,19 +192,12 @@ class _Banner extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                color: MM.ink,
-              ),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: MM.ink),
             ),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-            decoration: BoxDecoration(
-              color: MM.ink,
-              borderRadius: BorderRadius.circular(8),
-            ),
+            decoration: BoxDecoration(color: MM.ink, borderRadius: BorderRadius.circular(8)),
             child: Text(
               subtitle,
               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900),
@@ -444,10 +414,7 @@ class _RoleTag extends StatelessWidget {
         border: Border.all(color: Theme.of(context).colorScheme.outline, width: 1.5),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Text(
-        role,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900),
-      ),
+      child: Text(role, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
     );
   }
 }
@@ -549,17 +516,9 @@ class ManageOrgsScreen extends StatelessWidget {
       trailing: _RoleTag(membership.roleName),
       onTap: () => _openOrg(context, membership),
       actions: [
-        RowAction(
-          'Open',
-          Icons.login,
-          () async => _openOrg(context, membership),
-        ),
+        RowAction('Open', Icons.login, () async => _openOrg(context, membership)),
         if (membership.isAdmin) ...[
-          RowAction(
-            'Edit info',
-            Icons.edit,
-            () => context.push('/org/${membership.orgId}'),
-          ),
+          RowAction('Edit info', Icons.edit, () => context.push('/org/${membership.orgId}')),
           RowAction(
             'Delete organization',
             Icons.delete_forever,

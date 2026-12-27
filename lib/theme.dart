@@ -52,7 +52,10 @@ ThemeData buildTheme(Brightness brightness) {
       .apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface)
       .copyWith(
         titleLarge: base.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-        titleMedium: base.textTheme.titleMedium?.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+        titleMedium: base.textTheme.titleMedium?.copyWith(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+        ),
         titleSmall: base.textTheme.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w800),
         bodyLarge: base.textTheme.bodyLarge?.copyWith(fontSize: 17, fontWeight: FontWeight.w500),
         bodyMedium: base.textTheme.bodyMedium?.copyWith(fontSize: 15, fontWeight: FontWeight.w500),
@@ -69,7 +72,11 @@ ThemeData buildTheme(Brightness brightness) {
       foregroundColor: Colors.white,
       elevation: 0,
       centerTitle: false,
-      titleTextStyle: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: Colors.white),
+      titleTextStyle: const TextStyle(
+        fontSize: 21,
+        fontWeight: FontWeight.w800,
+        color: Colors.white,
+      ),
       iconTheme: const IconThemeData(size: 28, color: Colors.white),
       actionsIconTheme: const IconThemeData(size: 28, color: Colors.white),
     ),
@@ -99,7 +106,11 @@ ThemeData buildTheme(Brightness brightness) {
       elevation: 6,
       highlightElevation: 10,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      extendedTextStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 0.3),
+      extendedTextStyle: const TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w900,
+        letterSpacing: 0.3,
+      ),
       extendedIconLabelSpacing: 10,
       extendedSizeConstraints: const BoxConstraints(minHeight: 60, minWidth: 60),
       iconSize: 28,
@@ -159,7 +170,11 @@ ThemeData buildTheme(Brightness brightness) {
       filled: true,
       fillColor: isDark ? const Color(0xFF232A36) : Colors.white,
       labelStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-      floatingLabelStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: scheme.primary),
+      floatingLabelStyle: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w800,
+        color: scheme.primary,
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       enabledBorder: OutlineInputBorder(
@@ -184,7 +199,9 @@ ThemeData buildTheme(Brightness brightness) {
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(48, 50)),
-        textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        ),
         backgroundColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected) ? scheme.primary : null,
         ),
@@ -213,7 +230,11 @@ ThemeData buildTheme(Brightness brightness) {
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: MM.ink,
-      contentTextStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
+      contentTextStyle: const TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: Colors.white,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 1),

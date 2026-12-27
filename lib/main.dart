@@ -20,28 +20,21 @@ Future<void> main() async {
   // The web QR scanner normally downloads its decoder from unpkg.com, which our
   // Content-Security-Policy blocks. Serve the same pinned version from our own origin.
   if (kIsWeb) {
-    MobileScannerPlatform.instance.setBarcodeLibraryScriptUrl(
-      'vendor/zxing-library-0.23.0.min.js',
-    );
+    MobileScannerPlatform.instance.setBarcodeLibraryScriptUrl('vendor/zxing-library-0.23.0.min.js');
   }
 
   if (Config.supabaseKey.isEmpty) {
     runApp(
       const MaterialApp(
         home: Scaffold(
-          body: Center(
-            child: Text('Missing SUPABASE_KEY — see README (--dart-define).'),
-          ),
+          body: Center(child: Text('Missing SUPABASE_KEY — see README (--dart-define).')),
         ),
       ),
     );
     return;
   }
 
-  await Supabase.initialize(
-    url: Config.supabaseUrl,
-    publishableKey: Config.supabaseKey,
-  );
+  await Supabase.initialize(url: Config.supabaseUrl, publishableKey: Config.supabaseKey);
   runApp(const MadManagerApp());
 }
 
@@ -117,20 +110,14 @@ final router = GoRouter(
       path: '/l/:id',
       builder: (_, state) {
         final locationId = state.pathParameters['id']!;
-        return LocationScreen(
-          key: ValueKey(locationId),
-          locationId: locationId,
-        );
+        return LocationScreen(key: ValueKey(locationId), locationId: locationId);
       },
     ),
     GoRoute(
       path: '/item/:id',
       builder: (_, state) {
         final itemId = state.pathParameters['id']!;
-        return ItemScreen(
-          key: ValueKey(itemId),
-          itemId: itemId,
-        );
+        return ItemScreen(key: ValueKey(itemId), itemId: itemId);
       },
     ),
   ],

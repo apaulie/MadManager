@@ -64,15 +64,10 @@ class Session extends ChangeNotifier {
     }
 
     try {
-      final rows = await supa
-          .from('member')
-          .select('role, org(*)')
-          .eq('user_id', signedInUser.id);
+      final rows = await supa.from('member').select('role, org(*)').eq('user_id', signedInUser.id);
 
       final loadedMemberships = rows.map(Membership.fromJson).toList();
-      loadedMemberships.sort(
-        (first, second) => first.orgName.compareTo(second.orgName),
-      );
+      loadedMemberships.sort((first, second) => first.orgName.compareTo(second.orgName));
       memberships = loadedMemberships;
 
       final platformAdminResult = await supa.rpc('is_platform_admin');
@@ -92,9 +87,7 @@ class Session extends ChangeNotifier {
   /// Stay in the same business after a reload if we still belong to it,
   /// otherwise open the first one (or none).
   Membership? _membershipToKeepOpen() {
-    final sameBusiness = memberships.where(
-      (membership) => membership.orgId == current?.orgId,
-    );
+    final sameBusiness = memberships.where((membership) => membership.orgId == current?.orgId);
 
     if (sameBusiness.isNotEmpty) {
       return sameBusiness.first;

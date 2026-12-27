@@ -220,10 +220,7 @@ class _RoleBadge extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
+      decoration: BoxDecoration(color: backgroundColor, borderRadius: BorderRadius.circular(8)),
       child: Text(
         roleNames[role] ?? role,
         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: textColor),

@@ -34,10 +34,7 @@ class Repo {
   // ---------------------------------------------------------------- find
 
   /// Every item (stocked or not) with its total and where it is.
-  static Future<List<ItemSummary>> itemSummaries({
-    String query = '',
-    int limit = 300,
-  }) async {
+  static Future<List<ItemSummary>> itemSummaries({String query = '', int limit = 300}) async {
     final searchText = _cleanSearchText(query);
 
     var request = supa
@@ -134,9 +131,7 @@ class Repo {
       if (!_locationIdPattern.hasMatch(locationId)) {
         return [];
       }
-      request = request.or(
-        'from_location_id.eq.$locationId,to_location_id.eq.$locationId',
-      );
+      request = request.or('from_location_id.eq.$locationId,to_location_id.eq.$locationId');
     }
 
     final rows = await request.order('created_at', ascending: false).limit(limit);
@@ -182,10 +177,7 @@ class Repo {
     return rows.map(Loc.fromJson).toList();
   }
 
-  static Future<List<Loc>> children({
-    required String siteId,
-    String? parentId,
-  }) async {
+  static Future<List<Loc>> children({required String siteId, String? parentId}) async {
     var request = supa.from('location_view').select().eq('site_id', siteId);
 
     if (parentId == null) {
@@ -239,15 +231,8 @@ class Repo {
     return 'spot';
   }
 
-  static Future<void> updateLocation(
-    String id, {
-    required String name,
-    String? code,
-  }) {
-    return _update(_tableForLocation(id), id, {
-      'name': name.trim(),
-      'code': _nullIfBlank(code),
-    });
+  static Future<void> updateLocation(String id, {required String name, String? code}) {
+    return _update(_tableForLocation(id), id, {'name': name.trim(), 'code': _nullIfBlank(code)});
   }
 
   static Future<void> deleteLocation(String id) {
@@ -298,11 +283,7 @@ class Repo {
 
   /// Admin-only notes (null for everyone else: the database hides the row).
   static Future<String?> orgNotes(String orgId) async {
-    final row = await supa
-        .from('org_private')
-        .select('notes')
-        .eq('org_id', orgId)
-        .maybeSingle();
+    final row = await supa.from('org_private').select('notes').eq('org_id', orgId).maybeSingle();
     return row?['notes'] as String?;
   }
 
@@ -323,11 +304,7 @@ class Repo {
 
   // RLS turns a forbidden UPDATE/DELETE into "0 rows" instead of an error. Ask for the
   // affected ids back so the user hears "no permission" rather than a silent no-op.
-  static Future<void> _update(
-    String table,
-    String id,
-    Map<String, dynamic> values,
-  ) async {
+  static Future<void> _update(String table, String id, Map<String, dynamic> values) async {
     final changedRows = await supa.from(table).update(values).eq('id', id).select('id');
     if (changedRows.isEmpty) {
       throw const PostgrestException(
@@ -373,11 +350,7 @@ class Repo {
   static Future<List<Item>> items({String query = ''}) async {
     final searchText = _cleanSearchText(query);
 
-    var request = supa
-        .from('item')
-        .select()
-        .eq('org_id', _orgId)
-        .eq('archived', false);
+    var request = supa.from('item').select().eq('org_id', _orgId).eq('archived', false);
     if (searchText.isNotEmpty) {
       request = request.or('name.ilike.*$searchText*,sku.ilike.*$searchText*');
     }
@@ -500,20 +473,14 @@ class Repo {
   }
 
   static Future<void> removeMember(String userId) {
-    return supa.rpc(
-      'remove_member',
-      params: {'p_org': _orgId, 'p_user': userId},
-    );
+    return supa.rpc('remove_member', params: {'p_org': _orgId, 'p_user': userId});
   }
 
   /// Vendor only. Blank [adminEmail] makes the vendor the business's admin.
   static Future<String> createOrg(String name, {String? adminEmail}) async {
     final result = await supa.rpc(
       'create_org',
-      params: {
-        'p_name': name.trim(),
-        'p_admin_email': _nullIfBlank(adminEmail),
-      },
+      params: {'p_name': name.trim(), 'p_admin_email': _nullIfBlank(adminEmail)},
     );
     final newOrgId = result as String;
 
