@@ -26,6 +26,17 @@ Stack: **Flutter** (web PWA + Android) · **Supabase** (Postgres + RLS, Auth, Re
 - **Next:** low-stock alerts, CSV import and export, product barcodes, then an offline queue
   for warehouse dead zones (see Roadmap).
 
+## Screenshots
+
+<p>
+  <img src="docs/screenshots/find.png" width="250" alt="Find: every item with where it sits and how many">
+  <img src="docs/screenshots/places.png" width="250" alt="Places: the sites of one business">
+  <img src="docs/screenshots/activity.png" width="250" alt="Activity: the append-only history of stock changes">
+</p>
+
+Find, Places and Activity on a phone-sized screen. The business, items and account are made-up
+demo data on a local Supabase stack.
+
 ## How it's organized
 
 ```
@@ -125,6 +136,13 @@ flutter run -d chrome --web-port 8080 \
 - Studio (DB browser): http://127.0.0.1:55323
 - Mailpit (catches sign-up emails): http://127.0.0.1:55324
 - Schema change: add a new file in `supabase/migrations/` → `supabase migration up`.
+
+**Formatting and linting** (run both before calling a change done; the code style rules are in `CLAUDE.md`):
+
+```bash
+dart format .        # page width 100, set in analysis_options.yaml
+flutter analyze
+```
 
 **End-to-end UI test** (drives the real app on the Linux desktop target against the local stack).
 It uses two fixed accounts (`e2e@` admin, `e2e-staff@` for Viewer/User checks) and deletes its business before and after each run,
